@@ -271,3 +271,26 @@ def test_sec_refusing_every_recent_index_is_an_error(tmp_path):
     src = edgar_source(tmp_path, PendingClient(missing=["2026-11-25", "2026-11-26", "2026-11-27"]))
     with pytest.raises(SourceError, match="user_agent"):
         src.fetch(pd.Timestamp("2026-11-27"), {"AAA"})
+
+
+def test_a_source_can_write_after_another_source_ran(tmp_path):
+    """Regression: the health row of one source kept the database locked while the next source wrote."""
+    from edgelab.sources.base import Source, run_sources
+
+    class Writer(Source):
+        def __init__(self, name, *a, **k):
+            self.name = name
+            super().__init__(*a, **k)
+
+        def fetch(self, date, universe, panel=None, llm=None):
+            self.mark(f"page-{self.name}")
+            return []
+    db = str(tmp_path / "w.db")
+    cfg = {"sec": {"user_agent": "t"}}
+    srcs = [Writer("one", cfg, {}, db, http=object()), Writer("two", cfg, {}, db, http=object())]
+    for s in srcs:
+        s.db.execute("PRAGMA busy_timeout = 200")             # fail fast if the lock comes back
+    run_sources(srcs, pd.Timestamp("2026-11-27"), {"AAA"}, None, db)
+    from edgelab import store
+    rows = store.connect(db).execute("SELECT source, error FROM source_log ORDER BY source").fetchall()
+    assert rows == [("one", ""), ("two", "")]

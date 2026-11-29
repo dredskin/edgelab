@@ -38,7 +38,7 @@ MIGRATIONS = [
 
 
 def connect(db_path: str) -> sqlite3.Connection:
-    db = sqlite3.connect(db_path)
+    db = sqlite3.connect(db_path, timeout=30)          # several connections write during one run: wait, don't fail
     db.executescript(SCHEMA)
     for table, col, decl in MIGRATIONS:
         have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}

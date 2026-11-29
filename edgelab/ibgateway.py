@@ -10,8 +10,9 @@ dialog. The owner approved storing the IB paper login on this PC, on these terms
   * Trading mode is always PAPER and the API port always 4002; the broker adapter still refuses any account whose
     id does not start with DU.
 
-`ensure_running()` is safe to call repeatedly (a scheduled task does so at logon, every evening, and on Sunday
-mornings after IB's weekly reset): if Gateway already answers on 4002 it does nothing.
+`ensure_running()` is safe to call repeatedly (a scheduled task does so at logon, every morning, and on Sunday
+mornings after IB's weekly reset): if Gateway is logged in it does nothing; if Gateway is open but logged out (e.g.
+a failed restart during IB's weekend maintenance) it closes that IBC-started Gateway and logs in afresh.
 """
 import getpass
 import os
@@ -66,6 +67,40 @@ def port_open(port: int = PORT, host: str = "127.0.0.1") -> bool:
         return False
 
 
+HEALTH_CLIENT_ID = 990                                 # distinct from EdgeLab's trading client id
+
+
+def api_healthy(port: int = PORT, timeout: float = 15) -> bool:
+    """True only if Gateway is logged in to IB: it answers the API with the account list and the server time.
+    A Gateway left at a failed login (e.g. after IB's weekend maintenance) still opens its port but fails this."""
+    try:
+        from ib_async import IB
+    except ImportError:
+        return True                                    # cannot check: trust the open port
+    ib = IB()
+    try:
+        ib.connect("127.0.0.1", port, clientId=HEALTH_CLIENT_ID, timeout=timeout, readonly=True)
+        return bool(ib.managedAccounts()) and ib.reqCurrentTime() is not None
+    except Exception:
+        return False
+    finally:
+        try:
+            ib.disconnect()
+        except Exception:
+            pass
+
+
+def stop_ibc_gateway(run=subprocess.run) -> bool:
+    """Close only a Gateway that IBC started (its Java command line names IBC's main class). Never touches a TWS or
+    Gateway started by hand. Returns True if one was stopped."""
+    if os.name != "nt":
+        return False
+    script = ("$p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*ibcalpha.ibc.IbcGateway*' }; "
+              "if ($p) { $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; 'stopped' } else { 'none' }")
+    out = run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True)
+    return "stopped" in (out.stdout or "")
+
+
 def gateway_version(jts: Path) -> str:
     """Major version of the newest installed Gateway, e.g. 'C:\\Jts\\ibgateway\\1045' -> '1045'."""
     versions = sorted((p.name for p in (jts / "ibgateway").glob("*") if p.is_dir() and p.name.isdigit()), key=int)
@@ -113,7 +148,16 @@ def _private_file(path: Path, text: str):
 def ensure_running(cfg: dict, log=print, popen=subprocess.Popen, wait=WAIT_SECONDS) -> str:
     """Start Gateway through IBC unless it already answers on the paper port. Returns a short status."""
     if port_open():
-        return "already running"
+        if api_healthy():
+            return "already running"
+        log("Gateway answers on its port but is not logged in to IB; restarting it")
+        if not stop_ibc_gateway():
+            raise GatewayError("Gateway is open but not logged in to IB, and it was not started by IBC: "
+                               "close it, then run `edgelab ib-gateway start`")
+        for _ in range(20):                            # wait for the old Gateway to release the port
+            if not port_open():
+                break
+            time.sleep(1.5)
     c = (cfg.get("broker") or {}).get("ibc") or {}
     ibc = Path(c.get("path", r"C:\IBC"))
     jts = Path(c.get("gateway_path", r"C:\Jts"))
