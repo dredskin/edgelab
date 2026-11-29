@@ -278,8 +278,8 @@ def build_html(db_path: str, date: str = None, run_exit: int = None, dashboard_u
     tone = {"promoted": GREEN, "candidate": BLUE, "retired": MUTED}
     pills = " ".join(_badge(f"{e(k)} {v}", tone.get(k, AMBER)) for k, v in sorted(d["status"].items())) or "none"
     sig_rows = [(e(s["name"]) + (" " + _badge("lab", PURPLE) if s["lab"] else ""), _badge(e(s["status"]), tone.get(s["status"], AMBER)),
-                 f"{s['n'] or 0}", "&mdash;" if s["mean"] is None else f"{s['mean']:+.2%}",
-                 "&mdash;" if s["t"] is None else f"{s['t']:+.2f}") for s in d["signals"]]
+                 f"{s['n'] or 0}", "&mdash;" if s["mean"] is None or not s["n"] else f"{s['mean']:+.2%}",
+                 "&mdash;" if s["t"] is None or not s["n"] else f"{s['t']:+.2f}") for s in d["signals"]]
     changes = "".join(f'<div style="font-size:13px;color:{INK};margin-top:8px;">Status change: <b>{e(c["signal"])}</b> '
                       f'{e(c["old"])} &rarr; {e(c["new"])} <span style="color:{MUTED};">({e(c["reason"])})</span></div>'
                       for c in d["changes"])

@@ -28,7 +28,7 @@ Open a new PowerShell window afterwards so the variables load.
 ## 5. Test by hand, then schedule
     powershell -ExecutionPolicy Bypass -File deploy\windows\run_daily.ps1
     .venv\Scripts\python.exe -m edgelab.cli email-report --dry-run     # shows the e-mail without sending
-    powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -Time 18:30 -Publish -Background -Wake
+    powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -Time 07:00 -Publish -Background -Wake
     Start-ScheduledTask -TaskName EdgeLab-Daily                        # run it once now
 
 `-Background` runs the task whether or not you are logged on (register it from an **administrator** PowerShell
@@ -68,7 +68,7 @@ hostname, since Cloudflare rejects it here.
    Check the branch address (`preview.edgelab-dashboard.pages.dev`) in a private window as well.
    The script refuses to call a public site safe.
 
-5. **Schedule it:** `register_task.ps1 -Time 18:30 -Publish`. Publishing happens only after a clean daily session.
+5. **Schedule it:** `register_task.ps1 -Time 07:00 -Publish`. Publishing happens only after a clean daily session.
 
 What the hosted copy shows: the same summary, signals, trades, orders, log and data-source health as the local
 dashboard, as of the last publish. It is paper trading data only. Anyone who could read it could see your paper
@@ -104,10 +104,10 @@ EdgeLab sends orders only to an IB **paper** account. It refuses to connect unle
 
 5. **Turn on orders**: register the task again with `-Execute` (administrator window if you use `-Background`):
 
-       powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -Time 18:30 -Publish -Background -Wake -Execute
+       powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -Time 07:00 -Publish -Background -Wake -Execute
 
-**TWS or IB Gateway must be running and logged in at 6:30 pm.** IB logs it off once a day: in its settings, set the
-daily auto-restart (Lock and Exit / Auto restart) to a time that is not around 6:30 pm. If it is not running, the day
+**TWS or IB Gateway must be running and logged in at 7:00 am.** IB logs it off once a day: in its settings, set the
+daily auto-restart (Lock and Exit / Auto restart) to a time that is not around 7:00 am (11:45 pm works). If it is not running, the day
 is still researched and published, no orders are sent, and the e-mail says **BROKER UNAVAILABLE**.
 
 Orders are market orders sized by the paper book (quarter-Kelly, 5% cap, monthly loss cap and drawdown rules).

@@ -189,8 +189,10 @@ def cmd_daily(cfg, args):
         print(f"  ! latest prices are from {session.date()}: is the date right, and is the price feed working?")
 
     llm = LLMClient(cfg)
-    fetched = run_sources(sources, date, set(universe), panel, db, llm).all()
-    fetched += fetch_headlines(cfg["lab"]["herding_fade"].get("feeds", []), date, set(universe))
+    # Sources read the market SESSION being processed, not the calendar day: a 7 a.m. run on Tuesday handles
+    # Monday's session and Monday's filings (the SEC index for a day is complete only late that night).
+    fetched = run_sources(sources, session, set(universe), panel, db, llm).all()
+    fetched += fetch_headlines(cfg["lab"]["herding_fade"].get("feeds", []), session, set(universe))
     kinds = {}
     for e in fetched:
         kinds[e.kind] = kinds.get(e.kind, 0) + 1
