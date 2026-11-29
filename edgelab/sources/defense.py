@@ -95,17 +95,27 @@ BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
            "Accept-Language": "en-US,en;q=0.9"}
 
 
+def browser_http():
+    """A client the site accepts. Its bot protection checks how the connection itself is made, not only the
+    headers, so use curl_cffi's Chrome impersonation (installed with yfinance) when available."""
+    from .base import Http
+    try:
+        from curl_cffi import requests as creq
+        session = creq.Session(impersonate="chrome")
+    except Exception:
+        session = None                                 # fall back to plain requests with browser headers
+    web = Http(None if session is not None else BROWSER["User-Agent"], min_interval=1.0, session=session)
+    if session is None:
+        web.s.headers.update(BROWSER)
+    return web
+
+
 class DefenseContractsSource(Source):
     name = "defense_contracts"
 
     def __init__(self, cfg, scfg, db_path, http=None):
         super().__init__(cfg, scfg, db_path, http)
-        if http is None:                               # names still come from the SEC list, sent with its own header
-            from .base import Http
-            self.web = Http(BROWSER["User-Agent"], min_interval=1.0)
-            self.web.s.headers.update(BROWSER)
-        else:
-            self.web = http
+        self.web = http if http is not None else browser_http()
 
     def _names(self, universe: set) -> dict:
         data = self.http.json(self.scfg.get("tickers_url", SEC_TICKERS))
