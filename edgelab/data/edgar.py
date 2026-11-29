@@ -33,6 +33,10 @@ def strip_filing(raw: str) -> str:
     return re.sub(r"\s+", " ", txt).strip()
 
 
+class IndexNotReady(Exception):
+    """The SEC has not published this day's filing index yet (it does so from about 10 p.m. ET)."""
+
+
 class EdgarClient:
     def __init__(self, user_agent: str, db_path: str, min_interval=0.12, session=None):
         self.s = session or requests.Session()
@@ -82,8 +86,14 @@ class EdgarClient:
             try:
                 text = self._get(url).text
             except requests.HTTPError as e:
-                if e.response is None or e.response.status_code != 404:
-                    raise                                   # 403 usually means SEC rejected the User-Agent
+                code = None if e.response is None else e.response.status_code
+                today = pd.Timestamp.today().normalize()
+                recent = today - pd.Timedelta(days=3) <= d <= today + pd.Timedelta(days=1)
+                if code == 403 and recent:
+                    # The SEC builds each day's index from about 10 p.m. ET and answers a missing file with 403.
+                    raise IndexNotReady(f"SEC index for {d.date()} is not published yet") from None
+                if code != 404:
+                    raise                                   # an old day refused: SEC rejected the User-Agent
                 text = ""                                   # market holiday: no index that day
             for line in text.splitlines():
                 parts = line.split("|")

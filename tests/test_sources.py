@@ -214,3 +214,60 @@ def test_failing_source_is_logged_not_fatal(tmp_path, monkeypatch):
     store = run_sources([bad, ok], DAY, set(), None, db)
     log = dict((r[0], r[1]) for r in sqlite3.connect(db).execute("SELECT source, error FROM source_log"))
     assert "EDINET_API_KEY" in log["edinet"] and log["tdnet"] == "" and store.count() == 0
+
+
+class PendingClient:
+    """SEC client double: indexes listed in `missing` are 'not published yet'."""
+    def __init__(self, missing=()):
+        self.missing = {pd.Timestamp(d) for d in missing}
+
+    def _check(self, day):
+        from edgelab.data.edgar import IndexNotReady
+        if pd.Timestamp(day).normalize() in self.missing:
+            raise IndexNotReady(str(day))
+
+    def daily_index(self, day):
+        self._check(day)
+        return []
+
+    def insider_events(self, day, us, min_history_days=365):
+        self._check(day)
+        return [Event("insider_buy", pd.Timestamp(day).normalize(), "AAA", {"index": str(pd.Timestamp(day).date())})]
+
+    def earnings_events(self, day, us):
+        return []
+
+    def spinoff_events(self, day, panel):
+        return []
+
+
+def edgar_source(tmp_path, client):
+    from edgelab.sources.us import EdgarSource
+    cfg = {"sec": {"user_agent": "Jane Doe jane@realmail.net"}, "_root": str(tmp_path)}
+    return EdgarSource(cfg, {}, str(tmp_path / "e.db"), http=object(), client=client)
+
+
+def test_unpublished_sec_index_is_read_next_run_without_backdating(tmp_path):
+    client = PendingClient(missing=["2026-11-27"])
+    src = edgar_source(tmp_path, client)
+    assert src.fetch(pd.Timestamp("2026-11-27"), {"AAA"}) == []          # 6:30 pm: Friday's index not built yet
+    client.missing.clear()
+    ev = src.fetch(pd.Timestamp("2026-11-30"), {"AAA"})                    # Monday run
+    by_index = {e.payload["index"]: e.date for e in ev}
+    assert by_index == {"2026-11-27": pd.Timestamp("2026-11-30"), "2026-11-30": pd.Timestamp("2026-11-30")}
+    assert [e.payload["index"] for e in src.fetch(pd.Timestamp("2026-12-01"), {"AAA"})] == ["2026-12-01"]
+
+
+def test_stale_pending_days_are_dropped(tmp_path):
+    client = PendingClient(missing=["2026-11-02"])
+    src = edgar_source(tmp_path, client)
+    src.fetch(pd.Timestamp("2026-11-02"), {"AAA"})
+    client.missing.clear()
+    assert [e.payload["index"] for e in src.fetch(pd.Timestamp("2026-11-16"), {"AAA"})] == ["2026-11-16"]
+
+
+def test_sec_refusing_every_recent_index_is_an_error(tmp_path):
+    from edgelab.sources.base import SourceError
+    src = edgar_source(tmp_path, PendingClient(missing=["2026-11-25", "2026-11-26", "2026-11-27"]))
+    with pytest.raises(SourceError, match="user_agent"):
+        src.fetch(pd.Timestamp("2026-11-27"), {"AAA"})

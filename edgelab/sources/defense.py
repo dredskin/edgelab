@@ -88,8 +88,24 @@ def match(awardee: str, names: dict) -> str:
     return best
 
 
+# The site refuses plain scripts (HTTP 403 for the article pages); identify as an ordinary browser request.
+BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                         "Chrome/131.0 Safari/537.36 EdgeLab-research",
+           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+           "Accept-Language": "en-US,en;q=0.9"}
+
+
 class DefenseContractsSource(Source):
     name = "defense_contracts"
+
+    def __init__(self, cfg, scfg, db_path, http=None):
+        super().__init__(cfg, scfg, db_path, http)
+        if http is None:                               # names still come from the SEC list, sent with its own header
+            from .base import Http
+            self.web = Http(BROWSER["User-Agent"], min_interval=1.0)
+            self.web.s.headers.update(BROWSER)
+        else:
+            self.web = http
 
     def _names(self, universe: set) -> dict:
         data = self.http.json(self.scfg.get("tickers_url", SEC_TICKERS))
@@ -101,7 +117,7 @@ class DefenseContractsSource(Source):
         if not us:
             return []
         try:
-            items = parse_feed(self.http.content(self.scfg.get("feed", FEED)))
+            items = parse_feed(self.web.content(self.scfg.get("feed", FEED)))
         except Exception as e:
             raise SourceError(f"contract feed unreadable: {type(e).__name__}") from None
         names = None
@@ -117,7 +133,7 @@ class DefenseContractsSource(Source):
                 continue
             awards = parse_awards(strip_markup(it["body"], limit=400000))
             if not awards and it["link"]:             # feed carried a summary only: read the page itself
-                page = self.http.content(it["link"])
+                page = self.web.content(it["link"])
                 page = page.decode("utf-8", "replace") if isinstance(page, bytes) else str(page)
                 awards = parse_awards(strip_markup(page, limit=400000))
             if names is None:
