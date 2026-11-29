@@ -24,7 +24,8 @@ class SourceError(Exception):
 class Http:
     def __init__(self, user_agent="EdgeLab research", min_interval=0.25, session=None):
         self.s = session or requests.Session()
-        self.s.headers.update({"User-Agent": user_agent})
+        if user_agent:                                 # None: keep the session's own (e.g. impersonated browser)
+            self.s.headers.update({"User-Agent": user_agent})
         self.min_interval, self._last = min_interval, 0.0
 
     def get(self, url, params=None):
