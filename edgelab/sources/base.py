@@ -105,6 +105,7 @@ def run_sources(sources, date, universe: set, panel, db_path: str, llm=None) -> 
         except Exception as e:
             n, err = 0, f"{type(e).__name__}: {e}"[:300]
         db.execute("INSERT OR REPLACE INTO source_log VALUES(?,?,?,?)", (d, s.name, n, err))
+        db.commit()                                   # release the write lock before the next source writes
         print(f"  source {s.name:14s} {n:4d} events" + (f"   ! {err}" if err else ""))
     db.commit()
     db.close()

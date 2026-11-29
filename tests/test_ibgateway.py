@@ -56,6 +56,7 @@ def test_settings_are_deleted_even_when_gateway_never_answers(tmp_path, monkeypa
 
 def test_does_nothing_when_gateway_is_already_running(tmp_path, monkeypatch):
     cfg, temp = _install(tmp_path, monkeypatch, opens_after=0)
+    monkeypatch.setattr(ibgateway, "api_healthy", lambda *a, **k: True)
     called = []
     assert ibgateway.ensure_running(cfg, popen=lambda *a, **k: called.append(1)) == "already running"
     assert not called and not temp.exists()
@@ -67,3 +68,49 @@ def test_missing_login_is_a_clear_error(tmp_path, monkeypatch):
                         lambda: (_ for _ in ()).throw(ibgateway.GatewayError("no IB paper login saved yet")))
     with pytest.raises(ibgateway.GatewayError, match="no IB paper login"):
         ibgateway.ensure_running(cfg, popen=lambda *a, **k: None)
+
+
+def test_logged_out_gateway_started_by_ibc_is_restarted(tmp_path, monkeypatch):
+    """After IB's weekend maintenance Gateway can sit at a failed login with its port still open."""
+    cfg, temp = _install(tmp_path, monkeypatch)
+    state = {"open": True, "stopped": False}
+    monkeypatch.setattr(ibgateway, "port_open", lambda *a, **k: state["open"])
+    monkeypatch.setattr(ibgateway, "api_healthy", lambda *a, **k: False)
+
+    def stop():
+        state["stopped"], state["open"] = True, False
+        return True
+    monkeypatch.setattr(ibgateway, "stop_ibc_gateway", stop)
+    started = []
+
+    def popen(args, **kw):
+        started.append(args)
+        state["open"] = True                                       # the new Gateway comes up
+    assert ibgateway.ensure_running(cfg, log=lambda m: None, popen=popen) == "started"
+    assert state["stopped"] and started and not temp.exists()
+
+
+def test_logged_out_gateway_not_started_by_ibc_is_left_alone(tmp_path, monkeypatch):
+    cfg, _ = _install(tmp_path, monkeypatch, opens_after=0)
+    monkeypatch.setattr(ibgateway, "api_healthy", lambda *a, **k: False)
+    monkeypatch.setattr(ibgateway, "stop_ibc_gateway", lambda: False)
+    started = []
+    with pytest.raises(ibgateway.GatewayError, match="not started by IBC"):
+        ibgateway.ensure_running(cfg, log=lambda m: None, popen=lambda *a, **k: started.append(1))
+    assert not started
+
+
+def test_health_check_needs_accounts_and_server_time(monkeypatch):
+    import ib_async
+
+    class FakeIB:
+        def __init__(self, accounts, time_ok):
+            self.accounts, self.time_ok = accounts, time_ok
+        def connect(self, *a, **k): pass
+        def managedAccounts(self): return self.accounts
+        def reqCurrentTime(self): return "now" if self.time_ok else None
+        def disconnect(self): pass
+    monkeypatch.setattr(ib_async, "IB", lambda: FakeIB(["DU1"], True))
+    assert ibgateway.api_healthy()
+    monkeypatch.setattr(ib_async, "IB", lambda: FakeIB([], True))
+    assert not ibgateway.api_healthy()
