@@ -43,8 +43,8 @@ def load_yfinance(tickers, start, end=None) -> PricePanel:
     """Free daily data via yfinance (pip install yfinance). Fine for research, not for production.
     Prices are adjusted for splits and dividends, so levels change over time: never compare a stored price
     with a freshly downloaded one (the tournament re-reads both ends of a trade from the same panel).
-    Downloads in batches of BATCH; stocks that come back empty are asked for once more, in one batch. All
-    batches belong to the same run, so the panel is still one consistent download."""
+    Downloads in batches of BATCH; stocks that come back empty are asked for once more, also in batches of
+    BATCH. All batches belong to the same run, so the panel is still one consistent download."""
     import yfinance as yf
 
     tickers = list(dict.fromkeys(tickers))
@@ -56,10 +56,11 @@ def load_yfinance(tickers, start, end=None) -> PricePanel:
     got = {c for p in parts for c in p["Close"].columns[p["Close"].notna().sum() > 1]}
     missing = [t for t in tickers if t not in got]
     if missing and len(missing) < len(tickers):              # a retry is pointless when nothing came back at all
-        retry = _download(yf, missing, start, end)
-        if not retry.empty and "Close" in retry.columns.get_level_values(0):
-            parts.append(retry)
-            got |= set(retry["Close"].columns[retry["Close"].notna().sum() > 1])
+        for k in range(0, len(missing), BATCH):              # the retry is batched too: never one big request
+            retry = _download(yf, missing[k:k + BATCH], start, end)
+            if not retry.empty and "Close" in retry.columns.get_level_values(0):
+                parts.append(retry)
+                got |= set(retry["Close"].columns[retry["Close"].notna().sum() > 1])
     still = [t for t in tickers if t not in got]
     if still:                                                # logged, not retried again (owner rule, 2026-11-30)
         print(f"  prices: {len(still)} stock(s) missing after one retry: {', '.join(still[:20])}"

@@ -137,8 +137,10 @@ def test_prices_download_in_batches_and_retry_missing_once(monkeypatch, capsys):
     names = [f"T{k:03d}" for k in range(250)]
     panel = prices.load_yfinance(names, "2026-01-01")
     assert [len(c) for c in calls[:3]] == [100, 100, 50]
-    assert len(calls) == 4                                      # exactly one retry request
-    assert "T003" in calls[3] and "T150" in calls[3] and len(calls[3]) == 101
+    retried = [t for c in calls[3:] for t in c]
+    assert [len(c) for c in calls[3:]] == [100, 1]              # the 101 missing names are retried in batches too
+    assert sorted(retried) == sorted(set(retried))              # each one asked for once more, no more
+    assert "T003" in retried and "T150" in retried and len(retried) == 101
     got = set(panel.close.columns[panel.close.notna().any()])
     assert "T003" in got and "T150" not in got and len(got) == 249
     assert not panel.close.columns.duplicated().any()
