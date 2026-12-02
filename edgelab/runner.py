@@ -32,6 +32,7 @@ class Runner:
         self.sig_stats = {}
         self.notes = {}
         self.daily = []          # per-day diagnostics for the dashboard
+        self.remeasured = 0      # fragility readings dropped by restore() because the universe changed
 
     # ---------- helpers ----------
     @staticmethod
@@ -57,7 +58,25 @@ class Runner:
             "SELECT name, mean, std FROM signals WHERE status='promoted'")}
 
     # ---------- live: rebuild yesterday's state, catch up missed sessions ----------
-    def restore(self, panel_full, i_today):
+    def _check_universe(self, universe) -> int:
+        """The thermometer ranks today against its own past readings, so every reading must come from the same
+        set of stocks. A wider universe averages away more single-stock noise (lower 'vol'), which would make the
+        market look calmer than it is and quietly enlarge positions. When the universe changes, the stored
+        readings are dropped and re-measured from prices (no look-ahead: each past day sees only its own data).
+        Returns the number of stored readings dropped."""
+        if universe is None:
+            return 0
+        fp = universe_fingerprint(universe)
+        row = self.db.execute("SELECT value FROM meta WHERE key='fragility_universe'").fetchone()
+        dropped = 0
+        if row is None or row[0] != fp:
+            dropped = self.db.execute("DELETE FROM fragility").rowcount
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES('fragility_universe', ?)", (fp,))
+            self.db.commit()
+        return dropped
+
+    def restore(self, panel_full, i_today, universe=None):
+        self.remeasured = self._check_universe(universe)
         dates = panel_full.dates
         ds = [d.strftime("%Y-%m-%d") for d in dates]
         idx = {d: k for k, d in enumerate(ds)}
@@ -133,6 +152,11 @@ class Runner:
                             [(p.ticker, p.signal, today, w, p.horizon) for p, w in orders])
         self.db.commit()
         return orders
+
+
+def universe_fingerprint(universe) -> str:
+    import hashlib
+    return hashlib.sha1("\n".join(sorted({t.upper() for t in universe})).encode()).hexdigest()[:16]
 
 
 def performance(equity: pd.Series) -> dict:
