@@ -259,3 +259,45 @@ def test_broker_month_to_date_uses_last_months_closing_equity(tmp_path):
     assert not b.already_ran("2027-03-10")
     b.mark_ran("2027-03-10")
     assert b.already_ran("2027-03-10") and not b.already_ran("2027-03-11")
+
+
+class FlakySEC(FakeSEC):
+    """Refuses each listed filing a set number of times, as SEC throttling does."""
+    def __init__(self, filings, refuse):
+        super().__init__(filings)
+        self.refuse = dict(refuse)
+
+    def get(self, url, timeout=None):
+        for fn, n in self.refuse.items():
+            if url.endswith(fn) and n > 0:
+                self.refuse[fn] = n - 1
+                self.fetched.append(url)
+                return Resp(code=403)
+        return super().get(url, timeout)
+
+
+def test_form4_download_failure_is_retried_once_then_reported(tmp_path):
+    rows = [(111, "4", "edgar/data/111/a.txt", form4("ABC", "Jane")),
+            (111, "4", "edgar/data/111/b.txt", form4("ABC", "Bob"))]
+    sec = FlakySEC({"2027-03-01": rows}, {"a.txt": 1, "b.txt": 5})       # a recovers on the retry, b never does
+    c = client(tmp_path, sec)
+    c.retry_pause = 0
+    buys = c.form4_buys("2027-03-01", {"ABC"})
+    assert [b["owner"] for b in buys] == ["Jane"]
+    assert c.missed == ["edgar/data/111/b.txt"] and c.filings_seen == 2
+    assert sum(u.endswith("b.txt") for u in sec.fetched) == 2            # one retry only
+
+
+def test_backfill_reports_days_with_lost_filings(tmp_path):
+    rows = [(111, "4", "edgar/data/111/a.txt", form4("ABC", "Jane"))]
+    sec = FlakySEC({"2027-03-01": rows}, {"a.txt": 5})
+    c = client(tmp_path, sec)
+    c.retry_pause = 0
+    lines = []
+    c.backfill_insiders("2027-03-01", "2027-03-01", {"ABC"}, log=lines.append)
+    assert "1 of 1 filings could not be downloaded" in lines[0]
+    assert "1 day(s) incomplete: 2027-03-01" in lines[-1]
+    sec.refuse.clear()                                                   # a later rerun fills the gap once
+    c.backfill_insiders("2027-03-01", "2027-03-01", {"ABC"}, log=lambda *_: None)
+    c.backfill_insiders("2027-03-01", "2027-03-01", {"ABC"}, log=lambda *_: None)
+    assert c.db.execute("SELECT COUNT(*) FROM insider_history").fetchone()[0] == 1

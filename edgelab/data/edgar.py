@@ -38,10 +38,12 @@ class IndexNotReady(Exception):
 
 
 class EdgarClient:
-    def __init__(self, user_agent: str, db_path: str, min_interval=0.12, session=None):
+    def __init__(self, user_agent: str, db_path: str, min_interval=0.12, session=None, retry_pause=5.0):
         self.s = session or requests.Session()
         self.s.headers.update({"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"})
         self.min_interval = min_interval          # SEC fair-use: <= 10 requests/second
+        self.retry_pause = retry_pause            # seconds to wait before retrying filings that failed to download
+        self.missed, self.filings_seen = [], 0    # Form 4 filings the last form4_buys call could not download
         self._last = 0.0
         self.db = store.connect(db_path)
         self.db.executescript("""
@@ -165,12 +167,25 @@ class EdgarClient:
         for r in rows:
             if not universe or self.ticker_in(r["cik"], universe):
                 files.setdefault(r["filename"], r["cik"])
-        buys = []
+        raws, failed = {}, []
         for fn in sorted(files):
             try:
-                raw = self._get(f"{BASE}/Archives/{fn}").text
+                raws[fn] = self._get(f"{BASE}/Archives/{fn}").text
             except requests.RequestException:
-                continue
+                failed.append(fn)
+        if failed:                                          # usually SEC throttling: pause, then one more try each
+            time.sleep(self.retry_pause)
+            for fn in failed:
+                try:
+                    raws[fn] = self._get(f"{BASE}/Archives/{fn}").text
+                except requests.RequestException:
+                    pass
+        # A lost filing is not "no purchase": callers must report it, or a later buy looks like a first one.
+        self.missed = [fn for fn in failed if fn not in raws]
+        self.filings_seen = len(files)
+        buys = []
+        for fn in sorted(raws):
+            raw = raws[fn]
             for b in self.parse_form4(raw):
                 if universe and b["ticker"] not in universe:
                     # the filer may have typed another of the company's tickers (another share class):
@@ -201,6 +216,9 @@ class EdgarClient:
     def insider_events(self, date, universe: set, first_time_years=5, min_history_days=365) -> list:
         d = pd.Timestamp(date).normalize()
         buys = self.form4_buys(d, universe)
+        if self.missed:
+            print(f"  ! SEC: {len(self.missed)} of {self.filings_seen} Form 4 filings for {d.date()} could not be "
+                  f"downloaded; run `backfill --end {(d + timedelta(days=1)).date()} --days 1` later to fill them in")
         since = (d - timedelta(days=365 * first_time_years)).strftime("%Y-%m-%d")
         by_ticker = {}
         for b in buys:
@@ -224,7 +242,7 @@ class EdgarClient:
 
     def backfill_insiders(self, start, end, universe: set, log=print) -> int:
         """Record past insider purchases (no events, no trades) so 'first purchase' flags can be trusted."""
-        total = 0
+        total, incomplete = 0, []
         for d in pd.bdate_range(start, end):
             try:
                 buys = self.form4_buys(d, universe)
@@ -234,7 +252,15 @@ class EdgarClient:
             self._remember(d, universe, buys)
             self._index.pop(d.normalize(), None)            # keep memory flat over long backfills
             total += len(buys)
-            log(f"  {d.date()}: {len(buys)} purchases")
+            note = ""
+            if self.missed:
+                incomplete.append(d.date())
+                note = f"  ! {len(self.missed)} of {self.filings_seen} filings could not be downloaded"
+            log(f"  {d.date()}: {len(buys)} purchases{note}")
+        if incomplete:
+            log(f"  ! {len(incomplete)} day(s) incomplete: {', '.join(map(str, incomplete[:15]))}"
+                + (" ..." if len(incomplete) > 15 else "")
+                + ". Run the backfill again later: days already recorded are not duplicated.")
         return total
 
     # ---------- 8-K earnings ----------
