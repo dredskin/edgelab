@@ -86,3 +86,56 @@ def test_end_to_end_demo_promotes_real_edges_retires_decayed_and_rejects_decoys(
     changes = con.execute("SELECT new, date FROM status_log WHERE signal='earnings_drift' ORDER BY date").fetchall()
     assert [c[0] for c in changes] == ["promoted", "retired"]
     assert changes[0][1] < decay < changes[1][1]
+
+
+class _FakeYF:
+    """Stands in for yfinance: records each request, drops some tickers on their first request."""
+    def __init__(self, flaky=(), dead=(), fail_calls=()):
+        self.calls, self.flaky, self.dead, self.fail_calls = [], set(flaky), set(dead), set(fail_calls)
+        self.seen = set()
+
+    def download(self, tickers, start, end, **kw):
+        tickers = [tickers] if isinstance(tickers, str) else list(tickers)
+        self.calls.append(tickers)
+        if len(self.calls) - 1 in self.fail_calls:
+            raise RuntimeError("throttled")
+        dates = pd.bdate_range("2026-01-05", periods=5)
+        out = [t for t in tickers if t not in self.dead and (t not in self.flaky or t in self.seen)]
+        self.seen |= set(tickers)
+        cols = pd.MultiIndex.from_product([["Open", "Close", "Volume"], tickers])
+        df = pd.DataFrame(np.nan, index=dates, columns=cols)
+        for t in out:
+            df[("Open", t)] = df[("Close", t)] = 10.0
+            df[("Volume", t)] = 1000.0
+        return df
+
+
+def _load_with(monkeypatch, fake, tickers, **kw):
+    import sys, types
+    from edgelab.data.prices import load_yfinance
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=fake.download))
+    return load_yfinance(tickers, start="2026-01-01", **kw)
+
+
+def test_prices_download_in_batches_of_100_and_retry_missing_once(monkeypatch, capsys):
+    tickers = [f"T{i:03d}" for i in range(250)]
+    fake = _FakeYF(flaky={"T005", "T150"}, dead={"T240"})
+    panel = _load_with(monkeypatch, fake, tickers)
+    assert [len(c) for c in fake.calls] == [100, 100, 50, 3]          # three batches, then one retry
+    assert sorted(fake.calls[3]) == ["T005", "T150", "T240"]
+    assert set(panel.close.columns) == set(tickers) - {"T240"}        # flaky names recovered on the retry
+    assert "T240" in capsys.readouterr().out                         # the dead one is reported, not retried again
+
+
+def test_a_failed_batch_is_retried_not_fatal(monkeypatch):
+    tickers = [f"T{i:03d}" for i in range(150)]
+    fake = _FakeYF(fail_calls={1})                                    # second batch throttled
+    panel = _load_with(monkeypatch, fake, tickers)
+    assert [len(c) for c in fake.calls] == [100, 50, 50]
+    assert panel.close.shape == (5, 150)
+
+
+def test_no_retry_when_everything_arrives(monkeypatch):
+    fake = _FakeYF()
+    panel = _load_with(monkeypatch, fake, ["AAA", "BBB"])
+    assert len(fake.calls) == 1 and list(panel.close.columns) == ["AAA", "BBB"]
