@@ -218,7 +218,8 @@ def cmd_daily(cfg, args):
             note_broker(db, session, ok=False, note=msg)
             print(f"  ! BROKER UNAVAILABLE ({msg}). Research session continues; NO orders were sent.")
     try:
-        run_session(cfg, db, panel, fetched, llm, build_signals(cfg), broker=broker, fx=fx, force=args.force)
+        run_session(cfg, db, panel, fetched, llm, build_signals(cfg), broker=broker, fx=fx, force=args.force,
+                    universe=universe)
     finally:
         if broker and hasattr(broker, "close"):
             broker.close()

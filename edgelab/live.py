@@ -13,11 +13,14 @@ from .runner import Runner
 EVENT_LOOKBACK_DAYS = 120       # how far back signals may look (a spin-off listed weeks ago, for example)
 
 
-def run_session(cfg, db, panel, fetched, llm, signals, broker=None, fx=None, force=False, log=print) -> dict:
+def run_session(cfg, db, panel, fetched, llm, signals, broker=None, fx=None, force=False, log=print,
+                universe=None) -> dict:
     """Run the session that ends on the last date of `panel`.
 
     fetched: events gathered today. They are saved, and signals then read events back from the database,
     so a re-run of the same session sees exactly what the first run saw.
+    universe: the research universe. When it differs from the one the fragility history was measured on,
+    that history is re-measured so today is never ranked against readings from a different set of stocks.
     """
     session = panel.dates[-1]
     con = store.connect(db)
@@ -29,7 +32,9 @@ def run_session(cfg, db, panel, fetched, llm, signals, broker=None, fx=None, for
 
     run = Runner(cfg, signals, llm, db, eval_every=1)
     i = len(panel.dates) - 1
-    caught_up = run.restore(panel, i)
+    caught_up = run.restore(panel, i, universe=universe)
+    if run.remeasured:
+        log(f"Universe changed: {run.remeasured} stored fragility reading(s) dropped and re-measured on the new stocks.")
     if caught_up:
         log(f"Caught up {caught_up} session(s) missed since the last run (book marked to market; no new picks for those days).")
 

@@ -68,11 +68,30 @@ class EdgarClient:
         r.raise_for_status()
         return r
 
-    def cik_to_ticker(self) -> dict:
+    def tickers_by_cik(self) -> dict:
+        """CIK -> all of the company's tickers, in the SEC's order (common shares first, then preferred shares,
+        warrants, units...). One company can have several: matching on just one would silently drop filings."""
         if self._tickers is None:
             data = self._get(f"{BASE}/files/company_tickers.json").json()
-            self._tickers = {str(v["cik_str"]): v["ticker"].upper() for v in data.values()}
+            out = {}
+            for v in data.values():
+                tks = out.setdefault(str(v["cik_str"]), [])
+                tk = v["ticker"].upper()
+                if tk not in tks:
+                    tks.append(tk)
+            self._tickers = out
         return self._tickers
+
+    def cik_to_ticker(self) -> dict:
+        """CIK -> the company's primary (first-listed) ticker."""
+        return {c: tks[0] for c, tks in self.tickers_by_cik().items() if tks}
+
+    def ticker_in(self, cik: str, universe: set) -> str:
+        """The company's ticker that is in the universe ('' if none). With an empty universe: its primary ticker."""
+        tks = self.tickers_by_cik().get(cik, [])
+        if not universe:
+            return tks[0] if tks else ""
+        return next((t for t in tks if t in universe), "")
 
     def daily_index(self, date) -> list:
         """All filings for one day from the EDGAR master index (fetched once per day per process)."""
@@ -142,18 +161,24 @@ class EdgarClient:
         """Open-market purchases filed on `date`. Every Form 4 is indexed under its issuer, so only filings
         whose issuer is in the universe are downloaded (an empty universe means every issuer)."""
         rows = [r for r in self.daily_index(date) if r["form"] == "4"]
-        if universe:
-            tick = self.cik_to_ticker()
-            files = sorted({r["filename"] for r in rows if tick.get(r["cik"]) in universe})
-        else:
-            files = sorted({r["filename"] for r in rows})
+        files = {}                                          # filename -> CIK of the universe company it is filed under
+        for r in rows:
+            if not universe or self.ticker_in(r["cik"], universe):
+                files.setdefault(r["filename"], r["cik"])
         buys = []
-        for fn in files:
+        for fn in sorted(files):
             try:
                 raw = self._get(f"{BASE}/Archives/{fn}").text
             except requests.RequestException:
                 continue
-            buys += [b for b in self.parse_form4(raw) if not universe or b["ticker"] in universe]
+            for b in self.parse_form4(raw):
+                if universe and b["ticker"] not in universe:
+                    # the filer may have typed another of the company's tickers (another share class):
+                    # credit it to the universe ticker only when the symbol belongs to that same company
+                    if b["ticker"] not in self.tickers_by_cik().get(files[fn], []):
+                        continue
+                    b["ticker"] = self.ticker_in(files[fn], universe)
+                buys.append(b)
         return buys
 
     def _remember(self, date, universe: set, buys: list):
@@ -236,8 +261,8 @@ class EdgarClient:
         for row in self.daily_index(date):
             if row["form"] != "8-K":
                 continue
-            tk = self.cik_to_ticker().get(row["cik"])
-            if not tk or (universe and tk not in universe):
+            tk = self.ticker_in(row["cik"], universe)
+            if not tk:
                 continue
             try:
                 raw = self._get(f"{BASE}/Archives/{row['filename']}").text

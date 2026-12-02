@@ -1,62 +1,625 @@
-# EdgeLab research universe: 40 US small caps, one ticker per line ("#" starts a comment).
+# EdgeLab research universe: 601 US small caps, one ticker per line ("#" starts a comment).
 #
-# How this list was chosen (so it is not hand-picked toward recent winners):
-#   * Source: S&P SmallCap 600 members as listed on Wikipedia's "List of S&P 600 companies", read 2026-11-15
-#     (598 tickers after dropping duplicate share classes).
-#   * A random draw stratified by GICS sector, 40 names in proportion to each sector's share of the index
-#     (at least one per sector), Python random.Random(20261115).
-#   * Not checked against live prices yet: any ticker that no longer trades is dropped automatically when
-#     prices are loaded. Replace or extend freely; a new list does not change any signal's past record.
+# Widened 2026-11-30 with the owner's approval (project note decisions/2026-11-30-universe-sp600.md),
+# before any signal had a settled trade, so no track record mixes two universes.
+#   * Source: every S&P SmallCap 600 member on Wikipedia's "List of S&P 600 companies", read 2026-11-30
+#     (603 rows; companies with two share classes appear once: CWEN, UAA, CENTA).
+#   * Plus SMTC: in the original 40-name draw, moved to the S&P 400 on 2026-06-22; kept so no first-draw name drops.
+#   * Names marked "# first draw" are the original 40 (random draw of 2026-11-15, random.Random(20261115)).
+#   * Whole index, not a sample, so no names were picked by hand. Index changes after 2026-11-30 are not followed
+#     automatically. Tickers that no longer trade, or that SEC does not know, are dropped when data loads.
+#   * Sectors as listed on that page; they only group this file and are not used by any signal.
 # Known bias: these are today's index members, so a backfill over past years starts with names that survived.
 #
 # Communication Services
-MSGS
+CARG
+CCOI
+CNK
+DV
+GTM
+IRDM
+LUMN
+MSGS    # first draw
+MTCH
+PPLI
+QNST
+SHEN
+SPHR
+TDS
+TRIP
+UNIT
+VSNT
+WLY
+YELP
+ZD
 # Consumer Discretionary
-ADT
-DFH
-LZB
-PRSU
-UPBD
-WGO
+AAP
+ABG
+ADNT
+ADT     # first draw
+AEO
+ASO
+BFAM
+BJRI
+BKE
+BOOT
+CAKE
+CALY
+CBRL
+CCS
+CRI
+CVCO
+CVSA
+CZR
+DAN
+DCH
+DFH     # first draw
+DORM
+EAT
+ETSY
+EYE
+FOXF
+FTDR
+FUN
+GIII
+GOLF
+GPI
+GRBK
+GT
+HZO
+IBP
+KMX
+KSS
+KTB
+LAUR
+LCII
+LEG
+LGIH
+LKQ
+LRN
+LTH
+LZB     # first draw
+MATW
+MCRI
+MHK
+MHO
+MTH
+NWL
+OSW
+PATK
+PENN
+PHIN
+POOL
+PRDO
+PRKS
+PRSU    # first draw
+PTON
+PZZA
+RRR
+RSI
+SABR
+SAH
+SBH
+SCHL
+SHAK
+SHOO
+SIG
+SKY
+SMP
+SONO
+STRA
+THRM
+UAA
+UPBD    # first draw
+URBN
+UTI
+VAC
+VGNT
+VSXY
+WEN
+WGO     # first draw
+WINA
+WRBY
+WWW
+XPEL
 # Consumer Staples
-ENR
+ANDE
+CAG
+CALM
+CENTA
+CHEF
+COCO
+COTY
+CPB
+DMC
+ENR     # first draw
+EPC
+FIZZ
+FLO
+FRPT
+GO
+IPAR
+JBSS
+JJSF
+LW
+PSMT
+REYN
+SMPL
+TR
+UNFI
+UVV
+WDFC
 # Energy
-PTEN
-REX
+AESI
+AROC
+BTU
+CNR
+CRC
+CRGY
+CRK
+CVI
+GPOR
+HLX
+HP
+INSW
+INVX
+KGS
+KNTK
+LBRT
+LEU
+LPG
+MGY
+NE
+NOG
+OII
+PARR
+PTEN    # first draw
+RES
+REX     # first draw
+SEI
+SM
+TALO
+TDW
+VTOL
+WHD
+WKC
 # Financials
-AMSF
-BBT
-CPF
-KMPR
-PRK
-STC
-TRUP
-WRLD
+AAMI
+ABCB
+ABR
+ACT
+AGO
+ALRM    # first draw
+AMSF    # first draw
+APAM
+AUB
+AX
+BANC
+BANF
+BANR
+BBT     # first draw
+BFH
+BGC
+BKU
+BOH
+BXMT
+CACC
+CASH
+CATY
+CBU
+CFFN
+CHCO
+CNS
+CPF     # first draw
+CUBI
+CVBF
+DAVE
+DCOM
+DFIN
+EBC
+ECPG
+EFC
+EGBN
+EIG
+ENVA
+EVTC
+EZPW
+FBK
+FBNC
+FBP
+FCF
+FFBC
+FG
+FHB
+FIBK
+FULT
+GNW
+GSHD
+HAFC
+HASI
+HCI
+HFWA
+HMN
+HOPE
+HTH
+INDB
+JXN
+KMPR    # first draw
+LAZ
+LKFN
+LNC
+MBIN
+MC
+MCY
+MKTX
+NATL
+NAVI
+NBHC
+NBTB
+NIC
+NMIH
+NWBI
+OFG
+PAYO
+PFBC
+PFS
+PIPR
+PJT
+PLMR
+PRG
+PRK     # first draw
+RDN
+RELY
+RITM
+RNST
+SAFT
+SBCF
+SBSI
+SEZL
+SFBS
+SFNC
+SNEX
+SPNT
+STBA
+STC     # first draw
+STEP
+TBBK
+TFIN
+TMP
+TRMK
+TRST
+TRUP    # first draw
+UCB
+UFCS
+VCTR
+VIRT
+VRTS
+WABC
+WAFD
+WD
+WRLD    # first draw
+WSBC
+WSFS
+WT
+WU
 # Health Care
-ANIP
-COLL
-CRVL
-HSTM
-TGTX
+ACAD
+ACHC
+ADMA
+ADUS
+AHCO
+ALHC
+ALKS
+AMN
+AMPH
+AMRX
+ANIP    # first draw
+AORT
+ASTH
+AZTA
+BLFS
+CERT
+CNMD
+COLL    # first draw
+CON
+CORT
+CRVL    # first draw
+ENOV
+FTRE
+GKOS
+HRMY
+HSTM    # first draw
+IART
+ICUI
+INDV
+INSP
+INVA
+ITGR
+LFST
+LGND
+LMAT
+LQDA
+MD
+MMSI
+NEO
+NEOG
+NHC
+OGN
+OMCL
+PAHC
+PBH
+PCRX
+PGNY
+PRGO
+PRVA
+PTCT
+PTGX
+QDEL
+RCUS
+RDNT
+SDGR
+SRPT
+STAA
+SUPN
+TFX
+TGTX    # first draw
+TMDX
+TNDM
+UFPT
+USPH
+VCEL
+VCYT
+VIR
+WAY
+XNCR
 # Industrials
-CWST
-DNOW
-KAI
-PBI
-PRIM
-ROCK
+ABM
+ACA
+AGX
+AIN
+AIR
+ALG
+ALGT
+AMTM
+APOG
+ARCB
+ASTE
+ATMU
+AWI
+AZZ
+BCC
+BRC
+CNXC
+CSW
+CWST    # first draw
+CXW
+DLX
+DNOW    # first draw
+DXPE
+ECG
+EPAC
+ESE
+FA
+FELE
+FSS
+GBX
+GEO
+GFF
+GTES
+GVA
+HAYW
+HCSG
+HNI
+HTLD
+HUBG
+JBLU
+JBTM
+KAI     # first draw
+KFY
+KMT
+KRMN
+LQDT
+LYFT
+LZ
+MAN
+MATX
+MBC
+MBGL
+MFP
+MLKN
+MRCY
+MRTN
+MWA
+MYRG
+NPK
+NPO
+NSIT
+NSP
+NX
+OPLN
+PAYC
+PBI     # first draw
+POWL
+PRIM    # first draw
+PRLB
+REZI
+RHI
+ROAD
+ROCK    # first draw
+RUN
+RUSHA
+RXO
+SKYW
+SNDR
+SXI
+TILE
+TNC
+TPC
+TRN
+UNF
+UPWK
+VRRM
+VSEC
+VSTS
+VVX
+WERN
+WOR
+WSC
+ZWS
 # Information Technology
-ALRM
-DIOD
-PLUS
-SMTC
+ACIW
+ACLS
+ACMR
+ADEA
+ADIG
+AGYS
+AOSL
+ARLO
+ATEN
+BHE
+BL
+BLKB
+BMI
+BOX
+CALX
+CLSK
+CNXN
+COHU
+CRSR
+CTS
+CXM
+DBD
+DGII
+DIOD    # first draw
+DXC
+EFOR
+ENPH
+EPAM
+EXTR
+FIVN
+FORM
+HLIT
+ICHR
+ITRI
+KLIC
+KN
+LIF
+MARA
+MIR
+MXL
+NABL
+NSSC
+NTCT
+OSIS
+PDFS
+PENG
+PI
+PLAB
+PLUS    # first draw
+PLXS
+POWI
+PRGS
+QRVO
+QTWO
+RAL
+RAMP
+RNG
+ROG
+SCSC
+SEDG
+SMTC    # first draw
+SPSC
+TDC
+UCTT
+VECO
+VSAT
+VSH
+VYX
+YOU
 # Materials
-KOP
-NGVT
+AMR
+BCPC
+CC
+CE
+CENX
+EMN
+ESI
+FMC
+FUL
+HCC
+HWKN
+IOSP
+KALU
+KOP     # first draw
+KWR
+LNN
+MTRN
+MTUS
+MTX
+NGVT    # first draw
+OI
+SCL
+SLVM
+SXT
+USLM
+WS
 # Real Estate
-AAT
-JOE
-RHP
+AAT     # first draw
+ADAM
+AGNT
+AKR
+APLE
+ARR
+BFS
+BNL
+CSR
+CURB
+CWK
+DEA
+DEI
+DRH
+EPRT
+FBRT
+FCPT
+GNL
+GTY
+HIW
+IIPR
+IVT
+JBGS
+JOE     # first draw
+LTC
+LXP
+MAC
+MMI
+MPT
+MRP
+NHI
+NTST
+NXRT
+OUT
+PEB
+PECO
+PMT
+RHP     # first draw
+SAFE
+SHO
+SKT
+SLG
+TRNO
+UE
+XHR
 # Utilities
-CWT
-HE
+AVA
+AWR
+CPK
+CWEN
+CWT     # first draw
+HE      # first draw
+HTO
+MDU
+MGEE
+MSEX
+NWN
+OTTR
+UTL
