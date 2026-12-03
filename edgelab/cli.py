@@ -153,7 +153,7 @@ def cmd_report(cfg, args):
 
 def cmd_daily(cfg, args):
     from . import markets
-    from .data.prices import load_yfinance
+    from .data.prices import drop_unfinished_session, load_yfinance
     from .lab.headlines import fetch_headlines
     from .live import run_session
     from .llm.client import LLMClient
@@ -182,6 +182,12 @@ def cmd_daily(cfg, args):
                           end=date + pd.Timedelta(days=1))
     if panel.close.empty:
         sys.exit("no prices could be downloaded: check your internet connection and the tickers in the universe file")
+    panel, unfinished = drop_unfinished_session(panel)
+    if unfinished is not None:
+        print(f"  {unfinished.date()} is still trading (or its prices have not settled before 6 p.m. New York): "
+              f"its partial prices are ignored")
+    if panel.close.empty:
+        sys.exit("no finished trading session in the downloaded prices")
     session = panel.dates[-1]
     print(f"{date.date()}: {len(universe)} stocks in universe, {panel.close.shape[1]} with prices, "
           f"latest session {session.date()}")
@@ -224,8 +230,8 @@ def cmd_daily(cfg, args):
         if broker and hasattr(broker, "close"):
             broker.close()
     if llm.failed:
-        print(f"  ! {llm.failed} LLM call(s) failed. Those documents were skipped; re-run `edgelab daily --date "
-              f"{date.date()}` once the problem is fixed to score them.")
+        print(f"  ! {llm.failed} LLM call(s) failed (first reason: {llm.first_error}). Those documents were skipped; "
+              f"re-run `edgelab daily --date {session.date()}` after that day's close once the problem is fixed.")
 
 
 def note_broker(db: str, session, ok: bool, note: str):

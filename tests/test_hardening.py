@@ -172,8 +172,8 @@ class FakeAnthropic:
         self.answers, self.prompts = list(answers), []
         self.messages = self
 
-    def create(self, **kw):
-        self.prompts.append(kw["messages"][0]["content"])
+    def create(self, *, model, max_tokens, messages):   # like anthropic 2.x: no temperature argument exists
+        self.prompts.append(messages[0]["content"])
         a = self.answers.pop(0)
         if isinstance(a, Exception):
             raise a
@@ -208,6 +208,7 @@ def test_failed_calls_skip_the_document_and_are_not_cached(tmp_path, monkeypatch
         with pytest.raises(LLMUnavailable):
             c.score_earnings(ev)
     assert c.score_earnings(ev)["surprise"] == 0.5 and c.failed == 2       # third attempt reaches the model again
+    assert c.first_error.startswith("AttributeError")                     # the FIRST real reason is kept for the log
     assert c.score_earnings(ev)["surprise"] == 0.5 and not c._client.answers   # ...and only a good answer is cached
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     nokey = LLMClient({"_root": str(tmp_path), "llm": {"model": "m", "training_cutoff": "2026-06-30",
