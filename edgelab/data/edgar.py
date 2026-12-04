@@ -44,6 +44,7 @@ class EdgarClient:
         self.min_interval = min_interval          # SEC fair-use: <= 10 requests/second
         self.retry_pause = retry_pause            # seconds to wait before retrying filings that failed to download
         self.missed, self.filings_seen = [], 0    # Form 4 filings the last form4_buys call could not download
+        self.removed = []                         # ... and those the SEC no longer has (404)
         self._last = 0.0
         self.db = store.connect(db_path)
         self.db.executescript("""
@@ -175,10 +176,17 @@ class EdgarClient:
         for r in rows:
             if not universe or self.ticker_in(r["cik"], universe):
                 files.setdefault(r["filename"], r["cik"])
-        raws, failed = {}, []
+        raws, failed, removed = {}, [], []
         for fn in sorted(files):
             try:
                 raws[fn] = self._get(f"{BASE}/Archives/{fn}").text
+            except requests.HTTPError as e:
+                # 404 on an old, listed filing: the SEC removed it (withdrawn or replaced). Nothing to recover, so
+                # it is reported as removed, not lost, and the day is not marked incomplete forever.
+                if e.response is not None and e.response.status_code == 404:
+                    removed.append(fn)
+                else:
+                    failed.append(fn)
             except requests.RequestException:
                 failed.append(fn)
         if failed:                                          # usually SEC throttling: pause, then one more try each
@@ -190,6 +198,7 @@ class EdgarClient:
                     pass
         # A lost filing is not "no purchase": callers must report it, or a later buy looks like a first one.
         self.missed = [fn for fn in failed if fn not in raws]
+        self.removed = removed
         self.filings_seen = len(files)
         buys = []
         for fn in sorted(raws):
@@ -260,7 +269,7 @@ class EdgarClient:
             self._remember(d, universe, buys)
             self._index.pop(d.normalize(), None)            # keep memory flat over long backfills
             total += len(buys)
-            note = ""
+            note = f"  ({len(self.removed)} filing(s) removed by the SEC)" if self.removed else ""
             if self.missed:
                 incomplete.append(d.date())
                 note = f"  ! {len(self.missed)} of {self.filings_seen} filings could not be downloaded"
