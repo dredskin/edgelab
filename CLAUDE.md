@@ -10,7 +10,7 @@ of a 13-expert design review. They are the point of the project, so follow them 
 2. **LLM contamination guard stays on.** `LLMClient.guard()` refuses documents dated on/before
    `llm.training_cutoff`. Never bypass it, never backtest LLM-scored signals on older text, and when the model
    changes, update the cutoff in `config.yaml`.
-3. **Frozen LLM setup.** Model and prompt version are fixed per experiment (no temperature is sent: current models
+3. **Frozen LLM setup.** Model and prompt version are fixed per experiment, thinking off (no temperature is sent: current models
    and the anthropic SDK no longer accept one; the answer cache keeps re-runs repeatable). Changing a prompt means
    a new `prompt_version` (e.g. `earnings_v4`), not editing a released one in place; then update
    `tests/prompt_digests.json`, which pins every released prompt. Results stay cached in `.llm_cache/`.
