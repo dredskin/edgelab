@@ -63,7 +63,7 @@ broker:
     path: 'C:\IBC'                # where IBC 3.24.2 is unzipped
     gateway_path: 'C:\Jts'        # where IB Gateway is installed
     gateway_version: ""         # blank = newest folder under C:\Jts\ibgateway
-    auto_restart: "11:45 PM"    # Gateway's daily restart (no new login needed)
+    auto_logoff: "11:45 PM"     # Gateway closes cleanly each night; the 06:30 task logs in afresh
   extra_tradable: []            # e.g. [".KS"] ONLY if your IB account really has Korea/Taiwan/India permission
   lot_sizes: {}                 # per-stock board lots IB requires, e.g. {"0700.HK": 100}
   allow_shorts: false           # long-only by default; shorting small-caps is costly and risky

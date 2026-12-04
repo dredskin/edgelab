@@ -304,3 +304,19 @@ def test_backfill_reports_days_with_lost_filings(tmp_path):
     c.backfill_insiders("2027-03-01", "2027-03-01", {"ABC"}, log=lambda *_: None)
     c.backfill_insiders("2027-03-01", "2027-03-01", {"ABC"}, log=lambda *_: None)
     assert c.db.execute("SELECT COUNT(*) FROM insider_history").fetchone()[0] == 1
+
+
+def test_a_filing_the_sec_removed_is_reported_as_removed_not_lost(tmp_path):
+    """Two real filings (2026-04-30, 2026-10-19) answer 404 NoSuchKey: withdrawn or replaced. Retrying cannot help,
+    and the day must not be flagged incomplete forever."""
+    rows = [(111, "4", "edgar/data/111/a.txt", form4("ABC", "Jane")),
+            (111, "4", "edgar/data/111/gone.txt", form4("ABC", "Bob"))]
+    sec = FlakySEC({"2027-03-01": rows}, {})
+    real_get = sec.get
+    sec.get = lambda url, timeout=None: Resp(code=404) if url.endswith("gone.txt") else real_get(url, timeout)
+    c = client(tmp_path, sec)
+    c.retry_pause = 0
+    lines = []
+    c.backfill_insiders("2027-03-01", "2027-03-01", {"ABC"}, log=lines.append)
+    assert c.missed == [] and c.removed == ["edgar/data/111/gone.txt"]
+    assert "1 filing(s) removed by the SEC" in lines[0] and not any("incomplete" in l for l in lines)

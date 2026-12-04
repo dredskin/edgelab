@@ -6,7 +6,12 @@ dialog. The owner approved storing the IB paper login on this PC, on these terms
   * The username and password live in Windows Credential Manager (via the `keyring` package), never in a file
     in the repository and never on a command line (command lines are visible in the process list).
   * At start, a temporary IBC settings file is written in %LOCALAPPDATA%\\EdgeLab\\ibc, readable only by the
-    current Windows account, and deleted as soon as Gateway answers on its API port (or after 3 minutes).
+    current Windows account, and deleted as soon as Gateway is logged in (or after the wait runs out).
+
+Gateway must stop once a day. EdgeLab uses IBC's Auto-Logoff (owner's choice, 2026-12-03), NOT Auto-Restart: IBC
+restarts by relaunching itself with the same settings file, which is already deleted, so the restarted Gateway could
+not log in and sat dead until morning. With Auto-Logoff, Gateway closes cleanly at night and the 06:30 task logs in
+afresh. IBC writes its log only to its console window, so that output is saved to logs\\ibc-YYYY-MM-DD.log.
   * Trading mode is always PAPER and the API port always 4002; the broker adapter still refuses any account whose
     id does not start with DU.
 
@@ -25,6 +30,7 @@ from pathlib import Path
 SERVICE = "edgelab-ibkr-paper"
 PORT = 4002
 WAIT_SECONDS = 180
+RETRIES = 1                                            # one more attempt; IB throttles accounts that fail to log in often
 
 
 class GatewayError(Exception):
@@ -109,7 +115,7 @@ def gateway_version(jts: Path) -> str:
     return versions[-1]
 
 
-def settings_text(template: str, user: str, pw: str, restart_at: str) -> str:
+def settings_text(template: str, user: str, pw: str, logoff_at: str) -> str:
     """IBC config.ini with the login and EdgeLab's fixed safety settings filled in."""
     values = {
         "IbLoginId": user, "IbPassword": pw,
@@ -119,7 +125,8 @@ def settings_text(template: str, user: str, pw: str, restart_at: str) -> str:
         "AcceptNonBrokerageAccountWarning": "yes",    # the paper-account notice blocks the API until accepted
         "AcceptIncomingConnectionAction": "reject",   # only addresses trusted in Gateway's own API settings
         "ExistingSessionDetectedAction": "primary",
-        "AutoRestartTime": restart_at,                # daily restart without a new login
+        "AutoLogoffTime": logoff_at,                  # daily clean shutdown; the 06:30 task logs in afresh
+        "AutoRestartTime": "",                        # never: IBC's relaunch needs the settings file, already deleted
         "ColdRestartTime": "",                        # the weekly full login is done by our scheduled task
         "CommandServerPort": "0",
         "AllowBlindTrading": "no",
@@ -146,7 +153,7 @@ def _private_file(path: Path, text: str):
 
 
 def ensure_running(cfg: dict, log=print, popen=subprocess.Popen, wait=WAIT_SECONDS) -> str:
-    """Start Gateway through IBC unless it already answers on the paper port. Returns a short status."""
+    """Start Gateway through IBC unless it is already logged in on the paper port. Returns a short status."""
     if port_open():
         if api_healthy():
             return "already running"
@@ -154,10 +161,7 @@ def ensure_running(cfg: dict, log=print, popen=subprocess.Popen, wait=WAIT_SECON
         if not stop_ibc_gateway():
             raise GatewayError("Gateway is open but not logged in to IB, and it was not started by IBC: "
                                "close it, then run `edgelab ib-gateway start`")
-        for _ in range(20):                            # wait for the old Gateway to release the port
-            if not port_open():
-                break
-            time.sleep(1.5)
+        _wait_port_closed()
     c = (cfg.get("broker") or {}).get("ibc") or {}
     ibc = Path(c.get("path", r"C:\IBC"))
     jts = Path(c.get("gateway_path", r"C:\Jts"))
@@ -168,22 +172,49 @@ def ensure_running(cfg: dict, log=print, popen=subprocess.Popen, wait=WAIT_SECON
             raise GatewayError(f"{p} not found: install IBC to {ibc} (see deploy\\windows\\README.md)")
     version = str(c.get("gateway_version") or gateway_version(jts))
     user, pw = load_login()
+    logs = Path(cfg.get("_root", ".")) / "logs"
+    logoff_at = c.get("auto_logoff", "11:45 PM")
+    for attempt in range(RETRIES + 1):
+        if attempt:
+            log("Gateway did not log in; closing it and trying once more")
+            stop_ibc_gateway()
+            _wait_port_closed()
+        if _launch(ibc, jts, start, template, version, user, pw, logoff_at, logs, popen, wait, log):
+            return "started" if not attempt else "started on the second attempt"
+    raise GatewayError(f"Gateway did not log in on port {PORT} within {wait} s, twice; "
+                       f"see {logs / ('ibc-' + time.strftime('%Y-%m-%d') + '.log')}")
+
+
+def _wait_port_closed():
+    for _ in range(20):                                # wait for the old Gateway to release the port
+        if not port_open():
+            return
+        time.sleep(1.5)
+
+
+def _launch(ibc, jts, start, template, version, user, pw, logoff_at, logs, popen, wait, log) -> bool:
+    """One IBC start. True once Gateway is logged in (not merely listening). The settings file holding the password
+    exists only during this call."""
     temp = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "EdgeLab" / "ibc" / "config.ini"
+    logs.mkdir(parents=True, exist_ok=True)
+    out = open(logs / f"ibc-{time.strftime('%Y-%m-%d')}.log", "a", encoding="utf-8", errors="replace")
     try:
-        _private_file(temp, settings_text(template.read_text(encoding="latin-1"), user, pw,
-                                          c.get("auto_restart", "11:45 PM")))
+        out.write(f"=== {time.strftime('%Y-%m-%dT%H:%M:%S')} starting IBC (Gateway {version}, paper)\n")
+        out.flush()
+        _private_file(temp, settings_text(template.read_text(encoding="latin-1"), user, pw, logoff_at))
         args = ["cmd", "/c", str(start), version, "/Gateway", f"/TwsPath:{jts}", f"/IbcPath:{ibc}",
                 f"/Config:{temp}", "/Mode:paper", "/On2FATimeout:exit"]
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
-        popen(args, creationflags=flags, cwd=str(ibc))
-        log(f"started IBC (Gateway {version}, paper, port {PORT}); waiting for the API")
+        popen(args, creationflags=flags, cwd=str(ibc), stdout=out, stderr=subprocess.STDOUT)
+        log(f"started IBC (Gateway {version}, paper, port {PORT}); waiting for the login")
         deadline = time.time() + wait
         while time.time() < deadline:
-            if port_open():
-                return "started"
+            if port_open() and api_healthy():
+                return True
             time.sleep(3)
-        raise GatewayError(f"Gateway did not answer on port {PORT} within {wait} s; see {ibc / 'Logs'}")
+        return False
     finally:
+        out.close()
         try:
             temp.unlink()                             # the password never stays on disk
         except FileNotFoundError:

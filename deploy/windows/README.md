@@ -106,8 +106,9 @@ EdgeLab sends orders only to an IB **paper** account. It refuses to connect unle
 
        powershell -ExecutionPolicy Bypass -File deploy\windows\register_task.ps1 -Time 07:00 -Publish -Background -Wake -Execute
 
-**TWS or IB Gateway must be running and logged in at 7:00 am.** IB logs it off once a day: in its settings, set the
-daily auto-restart (Lock and Exit / Auto restart) to a time that is not around 7:00 am (11:45 pm works). If it is not running, the day
+**TWS or IB Gateway must be running and logged in at 7:00 am.** IB stops it once a day. With the automatic login
+(section 8), EdgeLab sets this to a clean **log-off at 11:45 pm** and the 06:30 task logs in afresh; a Gateway you
+run by hand needs its own daily setting (Lock and Exit) at a time that is not around 7:00 am. If it is not running, the day
 is still researched and published, no orders are sent, and the e-mail says **BROKER UNAVAILABLE**.
 
 Orders are market orders sized by the paper book (quarter-Kelly, 5% cap, monthly loss cap and drawdown rules).
@@ -117,7 +118,9 @@ EdgeLab only ever closes positions it opened itself.
 
 IBC fills in Gateway's login for you. Your IB **paper** username and password are kept in Windows Credential
 Manager, not in any file. When Gateway starts, a temporary settings file readable only by your Windows account is
-written and deleted as soon as Gateway answers (at most 3 minutes). Trading mode is always paper, port 4002.
+written and deleted as soon as Gateway is logged in (at most 3 minutes; one more try if the first fails).
+Gateway logs off each night at 11:45 pm (`broker.ibc.auto_logoff`) and the 06:30 task logs in again; an automatic
+restart is not used because IBC's restart needs the settings file, which is already deleted by then. Trading mode is always paper, port 4002.
 
 IBC was retired by its author on 1 Sept 2026; its last release (3.24.2) supports Gateway 10.48 and later. If a
 future Gateway update breaks it, you will see BROKER UNAVAILABLE in the e-mail and can log in by hand meanwhile.
@@ -135,4 +138,4 @@ future Gateway update breaks it, you will see BROKER UNAVAILABLE in the e-mail a
 6. **Keep it running automatically**: `powershell -ExecutionPolicy Bypass -File deploy\windows\register_ibgateway_task.ps1`
 
 To remove the saved login: Windows Credential Manager > Windows Credentials > `edgelab-ibkr-paper` > Remove.
-Log of each start: `logs\ibgateway.log`; IBC's own log: `C:\IBC\Logs`.
+Log of each start: `logs\ibgateway.log`; IBC's own output: `logs\ibc-YYYY-MM-DD.log`.
