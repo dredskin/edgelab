@@ -1,4 +1,4 @@
-# EdgeLab research universe: 601 US small caps, one ticker per line ("#" starts a comment).
+# EdgeLab research universe: 590 US small caps, one ticker per line ("#" starts a comment).
 #
 # Widened 2026-11-30 with the owner's approval (project note decisions/2026-11-30-universe-sp600.md),
 # before any signal had a settled trade, so no track record mixes two universes.
@@ -9,13 +9,26 @@
 #   * Whole index, not a sample, so no names were picked by hand. Index changes after 2026-11-30 are not followed
 #     automatically. Tickers that no longer trade, or that SEC does not know, are dropped when data loads.
 #   * Sectors as listed on that page; they only group this file and are not used by any signal.
+#   * 2026-12-04, owner's approval: removed 11 names that were already acquired or merged when the Wikipedia list
+#     was read (stale list); they had no prices and never had a pick. No replacements added (see the project note
+#     decisions/2026-12-04-universe-remove-acquired.md):
+#       ACA: acquired by CRH, 2026-10-23
+#       BLFS: acquired by Repligen, 2026-10
+#       DV: acquired by Nielsen, 2026
+#       HLX: merged with Hornbeck, trades as HOS since 2026-09-02
+#       HZO: acquired by Safe Harbor Marinas, 2026
+#       INDV: merged with Supernus, trades as SUPN (already listed) since 2026-11-03
+#       LEG: acquired by Somnigroup, 2026-08-26
+#       LXP: acquired by Brookfield and CPP Investments, 2026-11
+#       PCRX: acquired by Viatris, 2026-11-17
+#       QRVO: merged into Skyworks, 2026-10-05
+#       RAMP: acquired by Publicis, 2026-11-02
 # Known bias: these are today's index members, so a backfill over past years starts with names that survived.
 #
 # Communication Services
 CARG
 CCOI
 CNK
-DV
 GTM
 IRDM
 LUMN
@@ -66,14 +79,12 @@ GOLF
 GPI
 GRBK
 GT
-HZO
 IBP
 KMX
 KSS
 KTB
 LAUR
 LCII
-LEG
 LGIH
 LKQ
 LRN
@@ -159,7 +170,6 @@ CRGY
 CRK
 CVI
 GPOR
-HLX
 HP
 INSW
 INVX
@@ -317,7 +327,6 @@ ANIP    # first draw
 AORT
 ASTH
 AZTA
-BLFS
 CERT
 CNMD
 COLL    # first draw
@@ -331,7 +340,6 @@ HRMY
 HSTM    # first draw
 IART
 ICUI
-INDV
 INSP
 INVA
 ITGR
@@ -348,7 +356,6 @@ OGN
 OMCL
 PAHC
 PBH
-PCRX
 PGNY
 PRGO
 PRVA
@@ -374,7 +381,6 @@ WAY
 XNCR
 # Industrials
 ABM
-ACA
 AGX
 AIN
 AIR
@@ -519,10 +525,8 @@ PLUS    # first draw
 PLXS
 POWI
 PRGS
-QRVO
 QTWO
 RAL
-RAMP
 RNG
 ROG
 SCSC
@@ -589,7 +593,6 @@ IVT
 JBGS
 JOE     # first draw
 LTC
-LXP
 MAC
 MMI
 MPT
