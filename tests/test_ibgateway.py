@@ -15,6 +15,12 @@ def test_settings_force_paper_mode_and_the_paper_port():
     assert "AutoRestartTime=\n" in text      # never auto-restart: IBC's relaunch would find the settings deleted
 
 
+def ibc_reads_settings(kw):
+    """What the real IBC prints once it has loaded its .ini file."""
+    kw["stdout"].write("IBC Settings:\n    IbPassword=***\nEnd IBC Settings\n")
+    kw["stdout"].flush()
+
+
 def _install(tmp_path, monkeypatch, opens_after=1):
     ibc, jts = tmp_path / "IBC", tmp_path / "Jts"
     (ibc / "scripts").mkdir(parents=True)
@@ -45,6 +51,7 @@ def test_start_passes_no_password_on_the_command_line_and_deletes_the_settings(t
     def popen(args, **kw):
         seen["args"] = args
         seen["text"] = temp.read_text(encoding="latin-1")          # the file exists while IBC starts
+        ibc_reads_settings(kw)
     assert ibgateway.ensure_running(cfg, log=lambda m: None, popen=popen) == "started"
     assert "s3cret" not in " ".join(seen["args"]) and "/Mode:paper" in seen["args"] and "1045" in seen["args"]
     assert "IbPassword=s3cret" in seen["text"] and "TradingMode=paper" in seen["text"]
@@ -89,6 +96,7 @@ def test_logged_out_gateway_started_by_ibc_is_restarted(tmp_path, monkeypatch):
 
     def popen(args, **kw):
         started.append(args)
+        ibc_reads_settings(kw)
         state["open"] = state["launched"] = True                   # the new Gateway comes up and logs in
     assert ibgateway.ensure_running(cfg, log=lambda m: None, popen=popen) == "started"
     assert state["stopped"] and started and not temp.exists()
@@ -133,6 +141,7 @@ def test_a_port_that_opens_without_a_login_is_not_started_and_gets_one_retry(tmp
     def popen(args, **kw):
         tries["n"] += 1
         assert kw["stdout"] is not None                             # IBC's console output is kept
+        ibc_reads_settings(kw)
     status = ibgateway.ensure_running(cfg, log=lambda m: None, popen=popen, wait=5)
     assert status == "started on the second attempt" and tries["n"] == 2 and not temp.exists()
     assert any((tmp_path / "logs").glob("ibc-*.log"))
@@ -144,3 +153,48 @@ def test_gives_up_after_one_retry(tmp_path, monkeypatch):
     with pytest.raises(ibgateway.GatewayError, match="twice"):
         ibgateway.ensure_running(cfg, log=lambda m: None, popen=lambda *a, **k: launches.append(1), wait=0.01)
     assert len(launches) == 2 and not temp.exists()
+
+
+def test_another_gateway_answering_does_not_count_and_the_file_waits_for_ibc(tmp_path, monkeypatch):
+    """2026-12-04: Java took 80 s; another Gateway answered first, the file was deleted, and IBC quit with 'ini file
+    does not exist'. Now the file stays until THIS IBC has read it, and only then does a login count."""
+    cfg, temp = _install(tmp_path, monkeypatch, opens_after=1)            # a Gateway answers right away...
+    ticks = {"n": 0}
+    clock = {"t": 0.0}
+    monkeypatch.setattr(ibgateway.time, "time", lambda: clock.__setitem__("t", clock["t"] + 1) or clock["t"])
+    holder = {}
+
+    def popen(args, **kw):
+        holder["out"] = kw["stdout"]                                   # ...but this IBC is still starting Java
+
+    def sleep(s):
+        ticks["n"] += 1
+        assert temp.exists() or ticks["n"] > 3                         # the settings are still there for IBC
+        if ticks["n"] == 3:
+            ibc_reads_settings({"stdout": holder["out"]})              # IBC finally reads them
+    monkeypatch.setattr(ibgateway.time, "sleep", sleep)
+    assert ibgateway.ensure_running(cfg, log=lambda m: None, popen=popen, wait=30) == "started"
+    assert ticks["n"] == 3 and not temp.exists()
+
+
+def test_settings_file_deleted_the_moment_ibc_has_read_it(tmp_path, monkeypatch):
+    cfg, temp = _install(tmp_path, monkeypatch, opens_after=10**9)        # Gateway never logs in
+    seen = []
+    monkeypatch.setattr(ibgateway.time, "sleep", lambda s: seen.append(temp.exists()))
+
+    def popen(args, **kw):
+        ibc_reads_settings(kw)
+    with pytest.raises(ibgateway.GatewayError):
+        ibgateway.ensure_running(cfg, log=lambda m: None, popen=popen, wait=0.05)
+    assert seen and not any(seen)                                      # gone before the first wait
+
+
+def test_ibc_reporting_a_missing_file_ends_the_attempt(tmp_path, monkeypatch):
+    cfg, temp = _install(tmp_path, monkeypatch, opens_after=10**9)
+    msgs = []
+
+    def popen(args, **kw):
+        kw["stdout"].write('IBC: ini file "x" either does not exist, or is a directory.  quitting...\n')
+    with pytest.raises(ibgateway.GatewayError):
+        ibgateway.ensure_running(cfg, log=msgs.append, popen=popen, wait=60)
+    assert any("could not read its settings" in m for m in msgs) and not temp.exists()

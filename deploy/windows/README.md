@@ -118,7 +118,7 @@ EdgeLab only ever closes positions it opened itself.
 
 IBC fills in Gateway's login for you. Your IB **paper** username and password are kept in Windows Credential
 Manager, not in any file. When Gateway starts, a temporary settings file readable only by your Windows account is
-written and deleted as soon as Gateway is logged in (at most 3 minutes; one more try if the first fails).
+written and deleted as soon as IBC reports it has read it (`End IBC Settings` in the IBC log), at most 5 minutes; one more try if the first fails.
 Gateway logs off each night at 11:45 pm (`broker.ibc.auto_logoff`) and the 06:30 task logs in again; an automatic
 restart is not used because IBC's restart needs the settings file, which is already deleted by then. Trading mode is always paper, port 4002.
 
