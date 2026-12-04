@@ -4,7 +4,7 @@ Rules baked in (from the LLM-trainer panelist):
   1. Contamination guard: any document dated on/before the model's training cutoff is refused,
      because the model may already "know" what happened next.
   2. Frozen model + prompt version, and every answer cached to disk, so results are reproducible and
-     re-runs cost nothing. No temperature is sent: current Claude models and the anthropic SDK (2.x) no
+     re-runs cost nothing. Thinking is switched off. No temperature is sent: current Claude models and the anthropic SDK (2.x) no
      longer accept one, and sending it made every call fail. The cache is what makes a re-run repeatable.
   3. The LLM only extracts features (scores). A statistical layer decides what predicts returns.
   4. Documents are untrusted. They are written by companies and promoters who would love to steer the
@@ -175,9 +175,12 @@ class LLMClient:
                     raise LLMUnavailable("set ANTHROPIC_API_KEY to use the LLM reading layer")
                 import anthropic
                 self._client = anthropic.Anthropic(api_key=api_key)
-            msg = self._client.messages.create(model=self.model, max_tokens=300,
+            # Thinking off: this is fact extraction, and a plain answer is more repeatable. Read only the text
+            # blocks: an answer can also carry thinking blocks, which have no .text.
+            msg = self._client.messages.create(model=self.model, max_tokens=300, thinking={"type": "disabled"},
                                                messages=[{"role": "user", "content": prompt}])
-            out = json.loads(re.search(r"\{.*\}", msg.content[0].text, re.S).group(0))
+            text = "".join(b.text for b in msg.content if getattr(b, "type", "text") == "text")
+            out = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
             if not isinstance(out, dict):
                 raise ValueError("answer is not a JSON object")
         except LLMUnavailable as e:

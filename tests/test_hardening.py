@@ -172,12 +172,14 @@ class FakeAnthropic:
         self.answers, self.prompts = list(answers), []
         self.messages = self
 
-    def create(self, *, model, max_tokens, messages):   # like anthropic 2.x: no temperature argument exists
+    def create(self, *, model, max_tokens, messages, thinking=None):   # like anthropic 2.x: no temperature argument
+        assert thinking == {"type": "disabled"}
         self.prompts.append(messages[0]["content"])
         a = self.answers.pop(0)
         if isinstance(a, Exception):
             raise a
-        return type("Msg", (), {"content": [type("Block", (), {"text": a})()]})()
+        thinking_block = type("ThinkingBlock", (), {"type": "thinking", "thinking": "..."})()   # has no .text
+        return type("Msg", (), {"content": [thinking_block, type("Block", (), {"type": "text", "text": a})()]})()
 
 
 def llm(tmp_path, answers, version="v3"):
