@@ -86,6 +86,7 @@ export ANTHROPIC_API_KEY=...                 # for the LLM reading layer
 # edit config.yaml: sec.user_agent (SEC requires a real contact), llm.training_cutoff, lab feeds
 # edit universe.txt: your small/micro-cap list
 edgelab backfill --days 365                  # once: past insider purchases, so "first purchase" flags mean something
+edgelab count-events                         # how often each signal would fire per month (counts only; ~5-10 min)
 edgelab daily                                # run once per trading day after the US close
 edgelab report
 edgelab serve

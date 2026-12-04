@@ -310,6 +310,68 @@ def cmd_backfill(cfg, args):
     print(f"Done: {n} purchases recorded.")
 
 
+def cmd_count_events(cfg, args):
+    """How often each signal would fire per month over the past year. Counts only: no returns, nothing written."""
+    from . import count_events as ce
+    from . import markets
+    from .data.edgar import EdgarClient
+    from .data.prices import drop_unfinished_session, load_yfinance
+    from .lab.patterns import CascadeRebound, TaxLossRebound
+
+    universe = {t for t in read_universe(cfg) if markets.suffix(t) == ""}
+    end = pd.Timestamp(args.end or pd.Timestamp.today()).normalize() - pd.Timedelta(days=1)
+    start = (end - pd.DateOffset(months=args.months) + pd.Timedelta(days=1)).normalize()
+    path = db_path(cfg, args)
+    print(f"Counting events for {len(universe)} US stocks, {start.date()} to {end.date()} "
+          f"(counts only: no returns, nothing is written)")
+    parts = []
+
+    rows = ce.insider_rows(path, universe)
+    ins = ce.insider_counts(rows, start, end, cfg["signals"]["insider_cluster"].get("min_cluster", 2))
+    parts.append(ins.add_prefix("insider_"))
+    print(f"  insider purchases: {len(rows)} recorded rows read")
+
+    lab = cfg["lab"]
+    sigs = [cls({**lab[k], "scope": "us"}) for k, cls in
+            (("cascade_rebound", CascadeRebound), ("tax_loss_rebound", TaxLossRebound)) if lab.get(k, {}).get("enabled")]
+    if sigs:
+        bench = cfg["universe"].get("benchmark")
+        panel = load_yfinance(sorted(universe | ({bench} if bench else set())),
+                              start=start - pd.Timedelta(days=420), end=end + pd.Timedelta(days=1))
+        panel, _ = drop_unfinished_session(panel)
+        print(f"  prices: {panel.close.shape[1]} stocks, replaying {', '.join(s.name for s in sigs)} day by day")
+        parts.append(ce.replay_counts(panel, sigs, start, end))
+
+    k, n = ce.earnings_pass_rate(path, (Path(cfg["_root"]) / cfg.get("llm", {}).get("cache_dir", ".llm_cache")))
+    if not args.no_sec:
+        if "example.com" in cfg["sec"]["user_agent"]:
+            sys.exit("edit sec.user_agent in config.yaml first: SEC requires a real contact e-mail")
+        client = EdgarClient(cfg["sec"]["user_agent"], ":memory:")
+        er = ce.earnings_counts(client, universe, start, end)
+        er["earnings_drift_est"] = (er["earnings_releases"] * (k / n if n else 0)).round(1)
+        parts.append(er)
+        parts.append(ce.spinoff_counts(client, start, end))
+
+    table = pd.concat(parts, axis=1).sort_index().fillna(0)
+    months = [m.strftime("%Y-%m") for m in pd.period_range(start, end, freq="M").to_timestamp()]
+    table = table.reindex(months).fillna(0)
+    show = [c for c in ["insider_purchase_days", "insider_cluster_days", "insider_first_time_days", "insider_would_fire",
+                        "earnings_releases", "earnings_drift_est", "spinoff_registrations", "cascade_rebound",
+                        "tax_loss_rebound"] if c in table]
+    print("\nPer month (insider columns count stock-days; first-time is an upper bound early in the year)")
+    print(table[show].to_string(float_format=lambda x: f"{x:.1f}" if x != int(x) else f"{int(x)}"))
+    live = {"gov_contract": ce.live_counts(path, "gov_contract")}
+    summary = ce.summarize(table, cfg, (k, n), live)
+    print(f"\nEstimated time to a first review (needs {cfg['tournament']['min_trades']} trades for core signals, "
+          f"{cfg['tournament']['lab_min_trades']} for lab, spread over {cfg['tournament']['min_weeks']}+ weeks; "
+          f"rate = last 3 months)")
+    print(summary.to_string(index=False))
+    if args.csv:
+        table.to_csv(args.csv)
+        summary.to_csv(Path(args.csv).with_name(Path(args.csv).stem + "-summary.csv"), index=False)
+        print(f"\nwrote {args.csv}")
+
+
 def cmd_broker(cfg, args):
     from .broker import make_broker
     b = make_broker(cfg, db_path(cfg, args))
@@ -354,6 +416,12 @@ def main(argv=None):
     p.add_argument("--end")
     p.add_argument("--db")
     sub.add_parser("report").add_argument("--db")
+    p = sub.add_parser("count-events", help="how often each signal would fire per month over the past year (counts only)")
+    p.add_argument("--months", type=int, default=12, help="months to look back (default 12)")
+    p.add_argument("--end", help="last day + 1, YYYY-MM-DD (default: today)")
+    p.add_argument("--no-sec", action="store_true", help="skip the SEC downloads (earnings releases, spin-offs)")
+    p.add_argument("--csv", help="also write the monthly table (and a -summary.csv) to this file")
+    p.add_argument("--db")
     p = sub.add_parser("ib-gateway", help="start IB Gateway with the saved PAPER login (IBC), or save that login")
     p.add_argument("action", choices=["start", "status", "save-login"])
     p = sub.add_parser("broker", help="show the paper account and EdgeLab's positions")
@@ -381,7 +449,7 @@ def main(argv=None):
     {"demo": cmd_demo, "daily": cmd_daily, "backfill": cmd_backfill, "report": cmd_report, "serve": cmd_serve,
      "broker": cmd_broker,
      "email-report": cmd_email_report, "snapshot": cmd_snapshot, "verify-access": cmd_verify_access,
-     "verify-empty": cmd_verify_empty, "ib-gateway": cmd_ib_gateway}[a.cmd](cfg, a)
+     "verify-empty": cmd_verify_empty, "ib-gateway": cmd_ib_gateway, "count-events": cmd_count_events}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":
