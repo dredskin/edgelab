@@ -6,7 +6,8 @@ dialog. The owner approved storing the IB paper login on this PC, on these terms
   * The username and password live in Windows Credential Manager (via the `keyring` package), never in a file
     in the repository and never on a command line (command lines are visible in the process list).
   * At start, a temporary IBC settings file is written in %LOCALAPPDATA%\\EdgeLab\\ibc, readable only by the
-    current Windows account, and deleted as soon as Gateway is logged in (or after the wait runs out).
+    current Windows account, and deleted as soon as IBC reports it has read it ("End IBC Settings"), or when the
+    start ends, whichever comes first.
 
 Gateway must stop once a day. EdgeLab uses IBC's Auto-Logoff (owner's choice, 2026-12-03), NOT Auto-Restart: IBC
 restarts by relaunching itself with the same settings file, which is already deleted, so the restarted Gateway could
@@ -29,7 +30,7 @@ from pathlib import Path
 
 SERVICE = "edgelab-ibkr-paper"
 PORT = 4002
-WAIT_SECONDS = 180
+WAIT_SECONDS = 300                                     # Java alone took 80 s to start on 2026-12-04
 RETRIES = 1                                            # one more attempt; IB throttles accounts that fail to log in often
 
 
@@ -192,30 +193,67 @@ def _wait_port_closed():
         time.sleep(1.5)
 
 
+SETTINGS_READ = "End IBC Settings"       # IBC prints this once it has loaded its .ini file into memory
+SETTINGS_MISSING = "either does not exist, or is a directory"
+
+
 def _launch(ibc, jts, start, template, version, user, pw, logoff_at, logs, popen, wait, log) -> bool:
-    """One IBC start. True once Gateway is logged in (not merely listening). The settings file holding the password
-    exists only during this call."""
+    """One IBC start. True once THIS IBC has read its settings and Gateway is logged in.
+
+    The settings file holding the password is deleted as soon as IBC has read it (it reads it once, at start, and
+    keeps it in memory), never earlier: on 2026-12-04 Java took 80 s to start, the file was deleted because another
+    Gateway answered first, and this IBC quit with "ini file ... does not exist". Whatever happens, the file is gone
+    when this call returns."""
     temp = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "EdgeLab" / "ibc" / "config.ini"
     logs.mkdir(parents=True, exist_ok=True)
-    out = open(logs / f"ibc-{time.strftime('%Y-%m-%d')}.log", "a", encoding="utf-8", errors="replace")
+    path = logs / f"ibc-{time.strftime('%Y-%m-%d')}.log"
+    out = open(path, "a", encoding="utf-8", errors="replace")
+    read = False
     try:
         out.write(f"=== {time.strftime('%Y-%m-%dT%H:%M:%S')} starting IBC (Gateway {version}, paper)\n")
         out.flush()
+        mark = out.tell()
         _private_file(temp, settings_text(template.read_text(encoding="latin-1"), user, pw, logoff_at))
         args = ["cmd", "/c", str(start), version, "/Gateway", f"/TwsPath:{jts}", f"/IbcPath:{ibc}",
                 f"/Config:{temp}", "/Mode:paper", "/On2FATimeout:exit"]
         flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
-        popen(args, creationflags=flags, cwd=str(ibc), stdout=out, stderr=subprocess.STDOUT)
+        proc = popen(args, creationflags=flags, cwd=str(ibc), stdout=out, stderr=subprocess.STDOUT)
         log(f"started IBC (Gateway {version}, paper, port {PORT}); waiting for the login")
         deadline = time.time() + wait
         while time.time() < deadline:
-            if port_open() and api_healthy():
+            out.flush()
+            text = _read_from(path, mark)
+            if not read and SETTINGS_READ in text:
+                read = True
+                _remove(temp)                         # IBC has it in memory: the password leaves the disk now
+            if SETTINGS_MISSING in text:
+                log("IBC could not read its settings file")
+                return False
+            if read and port_open() and api_healthy():
                 return True
+            if proc is not None and getattr(proc, "poll", lambda: None)() is not None:
+                log("IBC exited before Gateway logged in")
+                return False
             time.sleep(3)
+        if not read:
+            log("IBC never reported reading its settings")
         return False
     finally:
         out.close()
-        try:
-            temp.unlink()                             # the password never stays on disk
-        except FileNotFoundError:
-            pass
+        _remove(temp)                                 # the password never stays on disk
+
+
+def _read_from(path, offset) -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            f.seek(offset)
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _remove(p):
+    try:
+        p.unlink()
+    except FileNotFoundError:
+        pass
