@@ -86,3 +86,18 @@ def test_end_to_end_demo_promotes_real_edges_retires_decayed_and_rejects_decoys(
     changes = con.execute("SELECT new, date FROM status_log WHERE signal='earnings_drift' ORDER BY date").fetchall()
     assert [c[0] for c in changes] == ["promoted", "retired"]
     assert changes[0][1] < decay < changes[1][1]
+
+
+def test_an_unfinished_trading_day_is_never_processed():
+    """A manual run during market hours must not treat today's midday bar as a finished session."""
+    from edgelab.data.prices import PricePanel, drop_unfinished_session
+    idx = pd.to_datetime(["2026-12-01", "2026-12-02", "2026-12-03"])
+    f = pd.DataFrame({"A": [1.0, 2.0, 3.0]}, index=idx)
+    panel = PricePanel(f, f, f)
+    midday, _ = drop_unfinished_session(panel, now="2026-12-03 14:31")
+    assert midday.dates[-1] == pd.Timestamp("2026-12-02")              # today's partial bar is ignored
+    assert drop_unfinished_session(panel, now="2026-12-03 14:31")[1] == pd.Timestamp("2026-12-03")
+    evening, dropped = drop_unfinished_session(panel, now="2026-12-03 18:05")
+    assert evening.dates[-1] == pd.Timestamp("2026-12-03") and dropped is None   # settled after 6 p.m.
+    morning, dropped = drop_unfinished_session(panel, now="2026-12-04 07:00")
+    assert morning.dates[-1] == pd.Timestamp("2026-12-03") and dropped is None   # the normal 07:00 run

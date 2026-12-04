@@ -15,7 +15,10 @@ class InsiderCluster(Signal):
                 continue
             strength = min(1.0, 0.3 * c + (0.4 if first else 0))
             months = e.payload.get("history_days", 0) // 30
+            # first_time is per PERSON: that insider's first buy of this stock in the watched history. Two
+            # different insiders can each be "first" on consecutive days, so the label names the person.
             why = f"{c} insider(s) bought" + (
-                f", first purchase in {months}+ months" if first and months else ", first purchase" if first else "")
+                f", incl. that insider's first buy in {months}+ months" if first and months
+                else ", incl. that insider's first buy" if first else "")
             picks.append(Pick(self.name, e.ticker, +1, strength, self.p.get("horizon", 20), why))
         return picks

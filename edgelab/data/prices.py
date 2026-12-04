@@ -22,6 +22,25 @@ class PricePanel:
         return self.close.pct_change(fill_method=None)
 
 
+SETTLED_AFTER = pd.Timedelta(hours=18)   # 6 p.m. New York: the US close (4 p.m.) plus time for daily bars to settle
+
+
+def drop_unfinished_session(panel: PricePanel, now=None) -> tuple:
+    """Remove today's bar if the US trading day is not over yet.
+
+    During market hours the price feed already returns a row for today, built from midday prices. Treating
+    it as a finished session would record picks, risk readings and marks from half a day's data. Returns
+    (panel, dropped_date or None). `now` is a New York wall-clock time; it defaults to the current one."""
+    if panel.close.empty:
+        return panel, None
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="America/New_York").tz_localize(None)
+    last = panel.dates[-1]
+    if last.normalize() == now.normalize() and now < last.normalize() + SETTLED_AFTER:
+        return panel.upto(panel.dates[-2]) if len(panel.dates) > 1 else PricePanel(*(f.iloc[:0] for f in (
+            panel.open, panel.close, panel.volume))), last
+    return panel, None
+
+
 BATCH = 100        # tickers per download request: large single requests are the ones Yahoo throttles or truncates
 
 

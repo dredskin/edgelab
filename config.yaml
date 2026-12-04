@@ -21,7 +21,7 @@ universe:
 llm:
   provider: anthropic           # needs ANTHROPIC_API_KEY in your environment
   model: claude-haiku-5-5       # locked version: never change mid-test without resetting the tournament
-  temperature: 0
+                                # (no temperature: current models and the anthropic SDK no longer accept one)
   prompt_version: v3           # v3 = multilingual + documents fenced off as untrusted data (v1, v2 kept for reproducibility)
   training_cutoff: 2026-06-30   # documents dated on/before this are REFUSED (contamination guard)
   cache_dir: .llm_cache

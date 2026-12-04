@@ -3,8 +3,9 @@
 Rules baked in (from the LLM-trainer panelist):
   1. Contamination guard: any document dated on/before the model's training cutoff is refused,
      because the model may already "know" what happened next.
-  2. Frozen model + prompt version + temperature 0, and every answer cached to disk,
-     so results are reproducible and re-runs cost nothing.
+  2. Frozen model + prompt version, and every answer cached to disk, so results are reproducible and
+     re-runs cost nothing. No temperature is sent: current Claude models and the anthropic SDK (2.x) no
+     longer accept one, and sending it made every call fail. The cache is what makes a re-run repeatable.
   3. The LLM only extracts features (scores). A statistical layer decides what predicts returns.
   4. Documents are untrusted. They are written by companies and promoters who would love to steer the
      score, so v3 prompts fence the document off as data, and every number that comes back is range-checked.
@@ -143,13 +144,13 @@ class LLMClient:
     def __init__(self, cfg: dict):
         c = cfg["llm"]
         self.model = c["model"]
-        self.temperature = c.get("temperature", 0)
         self.version = c.get("prompt_version", "v1")
         self.cutoff = pd.Timestamp(c["training_cutoff"])
         self.cache = Path(cfg.get("_root", ".")) / c.get("cache_dir", ".llm_cache")
         self.cache.mkdir(exist_ok=True)
         self.refused = 0
         self.failed = 0
+        self.first_error = ""                      # the first real failure reason, shown once in the run log
         self._client = None
 
     def guard(self, doc_date):
@@ -163,7 +164,7 @@ class LLMClient:
             name = sorted(k for k in PROMPTS if k.startswith(prompt_key + "_"))[0]
         text = re.sub(r"</?\s*document\s*>", " ", text, flags=re.I)      # a document cannot close its own fence
         prompt = PROMPTS[name].format(text=text)
-        key = hashlib.sha256(f"{self.model}|{self.temperature}|{prompt}".encode()).hexdigest()
+        key = hashlib.sha256(f"{self.model}|{prompt}".encode()).hexdigest()
         f = self.cache / f"{key}.json"
         if f.exists():
             return json.loads(f.read_text())
@@ -174,19 +175,24 @@ class LLMClient:
                     raise LLMUnavailable("set ANTHROPIC_API_KEY to use the LLM reading layer")
                 import anthropic
                 self._client = anthropic.Anthropic(api_key=api_key)
-            msg = self._client.messages.create(model=self.model, max_tokens=300, temperature=self.temperature,
+            msg = self._client.messages.create(model=self.model, max_tokens=300,
                                                messages=[{"role": "user", "content": prompt}])
             out = json.loads(re.search(r"\{.*\}", msg.content[0].text, re.S).group(0))
             if not isinstance(out, dict):
                 raise ValueError("answer is not a JSON object")
-        except LLMUnavailable:
-            self.failed += 1
+        except LLMUnavailable as e:
+            self._note_failure(str(e))
             raise
         except Exception as e:                     # API error or an answer we cannot parse: skip, do not cache
-            self.failed += 1
+            self._note_failure(f"{type(e).__name__}: {e}"[:200])
             raise LLMUnavailable(f"{type(e).__name__}: {e}"[:200]) from e
         f.write_text(json.dumps(out))
         return out
+
+    def _note_failure(self, reason: str):
+        self.failed += 1
+        if not self.first_error:
+            self.first_error = reason
 
     def score_earnings(self, event) -> dict:
         self.guard(event.date)
