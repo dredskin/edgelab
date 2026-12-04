@@ -34,6 +34,22 @@ def test_form4_parses_only_open_market_purchases():
     assert out == [dict(ticker="ABCD", owner="Jane Doe", role="CEO", shares=1000.0, price=4.5)]
 
 
+def test_a_joint_form4_filing_is_one_buyer():
+    """A director filing jointly with his fund's GP and LP (LRN, 2026-12-02) reports the same shares three
+    times over: it must count as ONE buyer, not a 3-insider cluster at 3x the value."""
+    owner = lambda name, rel: (f"<reportingOwner><reportingOwnerId><rptOwnerName>{name}</rptOwnerName>"
+                               f"</reportingOwnerId><reportingOwnerRelationship>{rel}</reportingOwnerRelationship>"
+                               f"</reportingOwner>")
+    joint = FORM4.replace(FORM4[FORM4.index(" <reportingOwner>"):FORM4.index(" <nonDerivativeTable>")],
+                          owner("Fivespan Partners GP, LLC", "<isTenPercentOwner>1</isTenPercentOwner>")
+                          + owner("Fivespan Partners, LP", "<isTenPercentOwner>1</isTenPercentOwner>")
+                          + owner("Haggart Dylan G.", "<isDirector>1</isDirector>") + "\n")
+    out = EdgarClient.parse_form4(joint)
+    assert out == [dict(ticker="ABCD", owner="Haggart Dylan G.", role="Director", shares=1000.0, price=4.5)]
+    funds_only = joint.replace("<isDirector>1</isDirector>", "<isTenPercentOwner>1</isTenPercentOwner>")
+    assert [b["owner"] for b in EdgarClient.parse_form4(funds_only)] == ["Fivespan Partners GP, LLC"]
+
+
 def test_contamination_guard_refuses_pre_cutoff_documents():
     llm = MockLLM("2026-06-30")
     old = Event("earnings", pd.Timestamp("2026-05-01"), "X", {"_true_surprise": 0.5})

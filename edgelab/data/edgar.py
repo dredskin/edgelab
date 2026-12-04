@@ -136,16 +136,25 @@ class EdgarClient:
             return []
         g = lambda node, path: (node.findtext(path) or "").strip()
         ticker = g(root, "issuer/issuerTradingSymbol").upper()
-        owners = [g(o, "reportingOwnerId/rptOwnerName") for o in root.findall("reportingOwner")]
-        rel = root.find("reportingOwner/reportingOwnerRelationship")
-        role = ""
-        if rel is not None:
-            if g(rel, "isOfficer") in ("1", "true"):
-                role = g(rel, "officerTitle") or "Officer"
-            elif g(rel, "isDirector") in ("1", "true"):
-                role = "Director"
-            elif g(rel, "isTenPercentOwner") in ("1", "true"):
-                role = "10% owner"
+        # One Form 4 can list several reporting owners: a person filing jointly with the funds, trusts or
+        # companies he controls (e.g. a director and his fund's GP and LP). They report the SAME shares, so the
+        # filing is ONE buyer: counting each name would fake a "cluster" and multiply the value. The buyer is
+        # the first owner who is an officer or director (the person on the board), else the first listed.
+        def relation(o):
+            r = o.find("reportingOwnerRelationship")
+            if r is None:
+                return ""
+            if g(r, "isOfficer") in ("1", "true"):
+                return g(r, "officerTitle") or "Officer"
+            if g(r, "isDirector") in ("1", "true"):
+                return "Director"
+            if g(r, "isTenPercentOwner") in ("1", "true"):
+                return "10% owner"
+            return ""
+        listed = [(g(o, "reportingOwnerId/rptOwnerName"), relation(o)) for o in root.findall("reportingOwner")]
+        if not listed:
+            return []
+        owner, role = next(((n, r) for n, r in listed if r not in ("", "10% owner")), listed[0])
         out = []
         for t in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
             if g(t, "transactionCoding/transactionCode") != "P":
@@ -155,8 +164,7 @@ class EdgarClient:
                 price = float(g(t, "transactionAmounts/transactionPricePerShare/value") or 0)
             except ValueError:
                 continue
-            for o in owners:
-                out.append(dict(ticker=ticker, owner=o, role=role, shares=shares, price=price))
+            out.append(dict(ticker=ticker, owner=owner, role=role, shares=shares, price=price))
         return out
 
     def form4_buys(self, date, universe: set) -> list:
