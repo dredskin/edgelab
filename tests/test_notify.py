@@ -138,6 +138,13 @@ def test_broker_outage_is_flagged_for_its_session(db):
     con.close()
     _, body = notify.build_report(db, "2027-01-04")
     assert "BROKER UNAVAILABLE" in body and "TWS not running" in body
+    assert "What to do:" in body and "ib-gateway status" in body
+
+
+def test_broker_hint_only_for_known_errors():
+    assert "IB Gateway" in notify.broker_hint("ConnectionRefusedError: [WinError 1225] refused")
+    assert notify.broker_hint("BrokerSafetyError: account U123 is not paper") == ""
+    assert notify.broker_hint(None) == ""
 
 
 def test_old_broker_status_is_not_reported_for_a_new_session(db):
