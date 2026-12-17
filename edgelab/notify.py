@@ -32,6 +32,19 @@ class MailError(Exception):
     pass
 
 
+def broker_hint(note) -> str:
+    """A plain-language next step for a broker outage, picked by matching the recorded error. The hint is fixed
+    text: nothing from the (untrusted) error message is copied into it."""
+    n = str(note or "")
+    if "ConnectionRefused" in n or "1225" in n or "10061" in n:
+        return ("Nothing was listening on the paper broker's port when the run started: IB Gateway (or TWS) was "
+                "closed or still starting. On the PC run `edgelab ib-gateway status`, then `edgelab ib-gateway start`.")
+    if "Timeout" in n or "timed out" in n:
+        return ("The paper broker answered too slowly: IB Gateway may have been open but not logged in. "
+                "On the PC run `edgelab ib-gateway start`, which logs it in again.")
+    return ""
+
+
 def _clean(text) -> str:
     return CONTROL.sub("", str(text))
 
@@ -115,6 +128,8 @@ def build_report(db_path: str, date: str = None, run_exit: int = None) -> tuple:
         ]
     if broker and not broker.get("ok"):
         lines += ["", f"! BROKER UNAVAILABLE: no paper orders were sent. {broker.get('note', '')}"]
+        if broker_hint(broker.get("note")):
+            lines.append(f"  What to do: {broker_hint(broker.get('note'))}")
     elif broker:
         lines += ["", f"Broker: {broker.get('note', 'connected')}"]
     if d["orders"]:
@@ -235,7 +250,9 @@ def build_html(db_path: str, date: str = None, run_exit: int = None, dashboard_u
     if run_exit not in (None, 0):
         banners.append((RED, f"The daily run FAILED (exit code {e(run_exit)}). Check the log on the computer."))
     if broker and not broker.get("ok"):
-        banners.append((RED, f"Broker unavailable: no paper orders were sent. {e(broker.get('note', ''))}"))
+        hint = broker_hint(broker.get("note"))
+        banners.append((RED, f"Broker unavailable: no paper orders were sent. {e(broker.get('note', ''))}"
+                             + (f" What to do: {e(hint)}" if hint else "")))
     if row is None:
         banners.append((AMBER, "No session has been recorded in the database yet."))
 
